@@ -61,8 +61,15 @@ if ($existsCode -eq 0) {
 }
 if ($LASTEXITCODE -ne 0) { throw "Failed to sync Kaggle dataset" }
 
-Write-Host "[kaggle-push] Waiting 10s for Kaggle dataset indexing..."
-Start-Sleep -Seconds 10
+Write-Host "[kaggle-push] Waiting for Kaggle dataset to reach 'ready' state..."
+for ($w = 0; $w -lt 20; $w++) {
+    $prevEap = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
+    $dsState = (& kaggle datasets status "$KaggleUser/$DatasetSlug" 2>&1) | Out-String
+    $ErrorActionPreference = $prevEap
+    if ($dsState.Trim() -eq "ready") { break }
+    Start-Sleep -Seconds 5
+}
 
 # 4. Push headless GPU server kernel
 Write-Host "[kaggle-push] Pushing headless GPU kernel $KaggleUser/$KernelSlug..."
@@ -95,12 +102,12 @@ while ($elapsed -lt $WaitUrlTimeoutSec) {
 
     try {
         $resp = Invoke-WebRequest -Uri "https://ntfy.sh/$NotifyTopic/json?poll=1&since=10m" -UseBasicParsing -TimeoutSec 8
-        foreach ($line in ($resp.Content -split "`n")) {
+        $rawText = if ($resp.Content -is [byte[]]) { [System.Text.Encoding]::UTF8.GetString($resp.Content) } else { [string]$resp.Content }
+        foreach ($line in ($rawText -split "`n")) {
             if (-not $line.Trim()) { continue }
             $msgObj = $line | ConvertFrom-Json
             if ($msgObj.message -and $msgObj.message -match "https://[a-zA-Z0-9-]+\.trycloudflare\.com") {
                 $liveUrl = $Matches[0]
-                break
             }
         }
     } catch {

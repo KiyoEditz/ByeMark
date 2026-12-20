@@ -15,6 +15,7 @@ import signal
 import stat
 import subprocess
 import sys
+import threading
 import time
 import urllib.request
 from pathlib import Path
@@ -121,34 +122,44 @@ def main() -> int:
             bufsize=1,
         )
 
-        public_url = None
-        start_t = time.time()
+        public_url: list[str] = []
+        url_ready = threading.Event()
+
+        def _drain_tunnel_output(pipe) -> None:
+            for line in pipe:
+                if not url_ready.is_set():
+                    m = TUNNEL_URL_RE.search(line)
+                    if m:
+                        url = m.group(0)
+                        public_url.append(url)
+                        print("=" * 64, flush=True)
+                        print(f"BYEMARK LIVE URL: {url}", flush=True)
+                        print("=" * 64, flush=True)
+                        if args.url_file:
+                            Path(args.url_file).write_text(url + "\n", encoding="utf-8")
+                        if args.notify_url:
+                            try:
+                                req = urllib.request.Request(
+                                    args.notify_url,
+                                    data=url.encode("utf-8"),
+                                    headers={"Title": "ByeMark Live URL"},
+                                    method="POST",
+                                )
+                                urllib.request.urlopen(req, timeout=10.0).read()
+                                print("[launch] Published QuickTunnel URL to notify endpoint.", flush=True)
+                            except Exception as exc:
+                                print(f"[launch] Warning: failed to publish notify URL: {exc}", file=sys.stderr, flush=True)
+                        url_ready.set()
+
         assert tunnel_proc.stdout is not None
-        for line in tunnel_proc.stdout:
-            m = TUNNEL_URL_RE.search(line)
-            if m and public_url is None:
-                public_url = m.group(0)
-                print("=" * 64, flush=True)
-                print(f"BYEMARK LIVE URL: {public_url}", flush=True)
-                print("=" * 64, flush=True)
-                if args.url_file:
-                    Path(args.url_file).write_text(public_url + "\n", encoding="utf-8")
-                if args.notify_url:
-                    try:
-                        req = urllib.request.Request(
-                            args.notify_url,
-                            data=public_url.encode("utf-8"),
-                            headers={"Title": "ByeMark Live URL"},
-                            method="POST",
-                        )
-                        urllib.request.urlopen(req, timeout=10.0).read()
-                        print("[launch] Published QuickTunnel URL to notify endpoint.", flush=True)
-                    except Exception as exc:
-                        print(f"[launch] Warning: failed to publish notify URL: {exc}", file=sys.stderr, flush=True)
-                break
-            if time.time() - start_t > 45.0:
-                print("[launch] Timed out waiting for trycloudflare URL.", file=sys.stderr, flush=True)
-                break
+        drain_thread = threading.Thread(
+            target=_drain_tunnel_output,
+            args=(tunnel_proc.stdout,),
+            daemon=True,
+        )
+        drain_thread.start()
+        if not url_ready.wait(timeout=60.0):
+            print("[launch] Timed out waiting for trycloudflare URL.", file=sys.stderr, flush=True)
 
     end_time = time.time() + args.duration_minutes * 60.0 if args.duration_minutes > 0 else None
     try:
