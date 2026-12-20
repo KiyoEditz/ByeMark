@@ -14,6 +14,7 @@
     eventSource: null,
     jobData: null,
     videoSide: "after",
+    loadedVideoUrl: "",
   };
 
   const els = {
@@ -258,6 +259,9 @@
       state.jobId = data.job_id;
       state.jobData = data;
       state.media = data.media;
+      state.loadedVideoUrl = "";
+      state.videoSide = "after";
+      els.videoSideBtns.forEach((b) => b.setAttribute("aria-selected", String(b.dataset.videoSide === "after")));
 
       els.dropzone.hidden = true;
       els.replaceMediaBtn.hidden = false;
@@ -545,12 +549,21 @@
     els.compareSlider.hidden = isVideo;
 
     if (isVideo) {
-      const targetUrl = state.videoSide === "before" ? d.input_url : d.output_url;
-      const t = els.resultVideo.currentTime || 0;
-      els.resultVideo.src = `${targetUrl}?t=${Date.now()}`;
-      els.resultVideo.onloadedmetadata = () => {
-        if (t > 0 && t < els.resultVideo.duration) els.resultVideo.currentTime = t;
-      };
+      const baseUrl = state.videoSide === "before" ? d.input_url : d.output_url;
+      if (d.preview_url) els.resultVideo.poster = d.preview_url;
+      if (state.loadedVideoUrl !== baseUrl) {
+        const prevTime = els.resultVideo.currentTime || 0;
+        const wasPlaying = !els.resultVideo.paused && !els.resultVideo.ended;
+        state.loadedVideoUrl = baseUrl;
+        els.resultVideo.src = `${baseUrl}?v=${encodeURIComponent(d.job_id)}_${state.videoSide}`;
+        els.resultVideo.load();
+        els.resultVideo.onloadedmetadata = () => {
+          if (prevTime > 0 && prevTime < els.resultVideo.duration) {
+            els.resultVideo.currentTime = prevTime;
+          }
+          if (wasPlaying) els.resultVideo.play().catch(() => {});
+        };
+      }
     } else {
       els.resultImgBefore.src = `${d.input_url}?t=${Date.now()}`;
       els.resultImgAfter.src = `${d.output_url}?t=${Date.now()}`;

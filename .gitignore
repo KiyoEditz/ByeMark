@@ -3,6 +3,7 @@ __pycache__/
 .venv/
 venv/
 .byemark_jobs/
+.byemark_ctrl/
 outputs/
 *.part
 *.mp4

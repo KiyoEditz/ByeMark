@@ -110,13 +110,16 @@ This single command:
 1. Bundles local source (`byemark/`, `server/`, `web/`, `deploy/`, `scripts/`) into private dataset `yantimekarjaya/byemark-code`.
 2. Pushes headless GPU kernel `yantimekarjaya/byemark-web-server` (`enable_gpu: true`, `enable_internet: true`).
 3. Starts FastAPI + Web UI + **Cloudflare Quick Tunnel** (`*.trycloudflare.com`).
-4. Prints the live public URL directly in your Windows terminal via an ephemeral `ntfy.sh` relay (pass `-NoRelay` to disable the relay and check Kaggle logs manually).
+4. Prints the live public URL directly in your Windows terminal via an ephemeral `ntfy.sh` relay and keeps the terminal attached with a **GPU quota guard**:
+   - **Auto-shutdown after 30 minutes** by default (`-DurationMinutes 30`).
+   - **Instant shutdown on `Ctrl+C`** (sends a signed `POST /api/admin/shutdown` to stop the Kaggle GPU immediately).
+   - **Disconnect watchdog (`90s`)** stops the GPU automatically if the terminal closes unexpectedly.
 
 ```powershell
 # Optional deployment flags
-powershell -ExecutionPolicy Bypass -File .\deploy\kaggle\deploy_server.ps1 -DurationMinutes 510
+powershell -ExecutionPolicy Bypass -File .\deploy\kaggle\deploy_server.ps1 -DurationMinutes 30
+powershell -ExecutionPolicy Bypass -File .\deploy\kaggle\deploy_server.ps1 -Detach        # Exit terminal after URL prints (keeps 30m auto-shutdown)
 powershell -ExecutionPolicy Bypass -File .\deploy\kaggle\deploy_server.ps1 -NoRelay
-powershell -ExecutionPolicy Bypass -File .\deploy\kaggle\deploy_server.ps1 -SkipWaitUrl
 ```
 
 ### Run Headless Proof Benchmark on Kaggle GPU

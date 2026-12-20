@@ -3,11 +3,15 @@
 from __future__ import annotations
 
 import asyncio
+import hmac
+import mimetypes
+import os
 import queue
+import time
 from pathlib import Path
 from typing import Any
 
-from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
+from fastapi import FastAPI, File, Form, Header, HTTPException, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
@@ -50,6 +54,29 @@ def _runtime_summary() -> dict[str, Any]:
 @app.get("/api/health")
 def health() -> dict[str, Any]:
     return _runtime_summary()
+
+
+def _verify_admin_token(x_shutdown_token: str | None) -> Path:
+    expected = os.environ.get("BYEMARK_SHUTDOWN_TOKEN", "").strip()
+    ctrl_dir = Path(os.environ.get("BYEMARK_CONTROL_DIR", "/tmp/byemark_ctrl"))
+    if not expected or not x_shutdown_token or not hmac.compare_digest(x_shutdown_token.strip(), expected):
+        raise HTTPException(status_code=403, detail="Forbidden")
+    ctrl_dir.mkdir(parents=True, exist_ok=True)
+    return ctrl_dir
+
+
+@app.post("/api/admin/heartbeat")
+def admin_heartbeat(x_shutdown_token: str | None = Header(default=None)) -> dict[str, Any]:
+    ctrl_dir = _verify_admin_token(x_shutdown_token)
+    (ctrl_dir / "heartbeat.ts").write_text(f"{time.time():.3f}", encoding="utf-8")
+    return {"ok": True}
+
+
+@app.post("/api/admin/shutdown")
+def admin_shutdown(x_shutdown_token: str | None = Header(default=None)) -> dict[str, Any]:
+    ctrl_dir = _verify_admin_token(x_shutdown_token)
+    (ctrl_dir / "shutdown.flag").write_text(f"{time.time():.3f}", encoding="utf-8")
+    return {"ok": True, "message": "Shutdown signal accepted"}
 
 
 @app.get("/api/jobs")
@@ -194,7 +221,8 @@ def get_job_file(job_id: str, kind: str) -> FileResponse:
     path = mapping.get(kind)
     if path is None or not path.exists():
         raise HTTPException(status_code=404, detail=f"Artifact '{kind}' not available")
-    return FileResponse(path)
+    media_type = mimetypes.guess_type(str(path))[0] or "application/octet-stream"
+    return FileResponse(path, media_type=media_type)
 
 
 @app.get("/api/jobs/{job_id}/download")

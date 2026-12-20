@@ -76,12 +76,12 @@
           </div>
 
           <div class="result-view" id="resultStage" hidden>
+            <video id="resultVideo" controls playsinline preload="metadata" poster="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='640' height='360'/%3E" hidden></video>
+
             <div class="compare-toggle" id="videoCompareBar" hidden>
               <button type="button" class="tab-btn" data-video-side="after" aria-selected="true">Cleaned</button>
               <button type="button" class="tab-btn" data-video-side="before" aria-selected="false">Original</button>
             </div>
-
-            <video id="resultVideo" controls playsinline poster="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='9'/%3E" hidden></video>
 
             <div class="compare-slider-wrap" id="imageCompareWrap" hidden>
               <img id="resultImgAfter" class="compare-after" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='1' height='1'/%3E" alt="Cleaned output image">

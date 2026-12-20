@@ -231,6 +231,17 @@
   gap: var(--space-sm);
 }
 
+.result-view video {
+  display: block;
+  max-width: 100%;
+  max-height: 500px;
+  width: auto;
+  min-height: 220px;
+  background: var(--color-paper);
+  border-radius: var(--radius-chip);
+  border: var(--rule-hair) solid var(--color-rule);
+}
+
 .compare-toggle {
   display: inline-flex;
   gap: var(--space-2xs);

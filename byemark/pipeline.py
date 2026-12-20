@@ -222,7 +222,7 @@ def render_detection_overlay(
 
     for b in boxes:
         cv2.rectangle(vis, (b.x1, b.y1), (b.x2, b.y2), (112, 184, 240), 2)
-        tag = f"{b.label} {b.score:.2f}"
+        tag = f"watermark {b.score:.2f}" if b.source != "manual" else "watermark"
         ty = max(16, b.y1 - 6)
         cv2.putText(vis, tag, (b.x1, ty), cv2.FONT_HERSHEY_SIMPLEX, 0.48, (15, 18, 24), 3, cv2.LINE_AA)
         cv2.putText(vis, tag, (b.x1, ty), cv2.FONT_HERSHEY_SIMPLEX, 0.48, (240, 244, 248), 1, cv2.LINE_AA)

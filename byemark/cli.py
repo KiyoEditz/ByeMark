@@ -66,9 +66,11 @@ Prerequisites:
      powershell -ExecutionPolicy Bypass -File .\\deploy\\kaggle\\deploy_server.ps1
 
    Optional flags:
-     -DurationMinutes 510   Auto-stop timeout on Kaggle (default: 510 min / 8.5h)
+     -DurationMinutes 30    Auto-shutdown timer on Kaggle (default: 30 min)
+     -Detach                Exit terminal after URL prints (keeps 30m auto-shutdown)
      -NoRelay               Skip ephemeral ntfy.sh relay (read URL from Kaggle logs instead)
      -SkipWaitUrl           Push and exit immediately without waiting for boot
+   Press Ctrl+C in the attached terminal to shut down the Kaggle GPU kernel immediately.
 
 2. Run Headless Batch Proof on Sample Video:
      powershell -ExecutionPolicy Bypass -File .\\scripts\\run_kaggle_proof.ps1

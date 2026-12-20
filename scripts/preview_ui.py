@@ -212,7 +212,7 @@ class PreviewHandler(BaseHTTPRequestHandler):
             job["mask_url"] = f"/api/jobs/{job_id}/file/mask"
             job["mask_coverage_pct"] = 0.907
             job["detection"] = {
-                "boxes": [{"x1": 11, "y1": 11, "x2": 209, "y2": 79, "score": 0.99, "label": "bilibili", "source": "preview"}],
+                "boxes": [{"x1": 11, "y1": 11, "x2": 209, "y2": 79, "score": 0.99, "label": "watermark", "source": "preview"}],
                 "mode": "auto",
                 "is_static": True,
             }

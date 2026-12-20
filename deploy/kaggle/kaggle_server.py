@@ -83,9 +83,11 @@ def main() -> int:
         print(f"[kaggle] Running manual CLI: python -m byemark {' '.join(cli_args)}", flush=True)
         return subprocess.call([sys.executable, "-m", "byemark", *cli_args], cwd=str(WORK_DIR))
 
-    # Default: Web UI + Cloudflare Quick Tunnel
-    duration_min = float(runtime_cfg.get("duration_minutes", 510))
+    # Default: Web UI + Cloudflare Quick Tunnel (30-minute quota guard)
+    duration_min = float(runtime_cfg.get("duration_minutes", 30))
     notify_url = str(runtime_cfg.get("notify_url", "") or "")
+    shutdown_token = str(runtime_cfg.get("shutdown_token", "") or "")
+    hb_timeout = float(runtime_cfg.get("heartbeat_timeout_sec", 0) or 0)
 
     cmd = [
         sys.executable,
@@ -99,6 +101,10 @@ def main() -> int:
     ]
     if notify_url:
         cmd.extend(["--notify-url", notify_url])
+    if shutdown_token:
+        cmd.extend(["--shutdown-token", shutdown_token])
+    if hb_timeout > 0:
+        cmd.extend(["--heartbeat-timeout-sec", str(hb_timeout)])
 
     return subprocess.call(cmd, cwd=str(WORK_DIR))
 

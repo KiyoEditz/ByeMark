@@ -64,12 +64,24 @@ def main() -> int:
     parser.add_argument("--no-tunnel", action="store_true", help="Run local FastAPI server without cloudflared")
     parser.add_argument("--url-file", default="", help="Optional path to save the active trycloudflare URL")
     parser.add_argument("--notify-url", default="", help="Optional HTTP POST URL (e.g. ntfy.sh topic) to publish the live QuickTunnel URL")
-    parser.add_argument("--duration-minutes", type=float, default=0.0, help="Auto-stop after N minutes (0 = forever)")
+    parser.add_argument("--duration-minutes", type=float, default=30.0, help="Auto-stop after N minutes (0 = forever; default: 30)")
+    parser.add_argument("--shutdown-token", default="", help="Optional secret token enabling remote Ctrl+C shutdown & heartbeat")
+    parser.add_argument("--heartbeat-timeout-sec", type=float, default=0.0, help="Auto-shutdown if no local terminal heartbeat arrives for N seconds (0 = disabled)")
     args = parser.parse_args()
 
     repo_root = Path(__file__).resolve().parent.parent
     env = os.environ.copy()
     env["PYTHONPATH"] = str(repo_root) + (os.pathsep + env["PYTHONPATH"] if env.get("PYTHONPATH") else "")
+
+    ctrl_dir = Path("/tmp/byemark_ctrl") if platform.system().lower() == "linux" else (repo_root / ".byemark_ctrl")
+    ctrl_dir.mkdir(parents=True, exist_ok=True)
+    shutdown_flag = ctrl_dir / "shutdown.flag"
+    heartbeat_file = ctrl_dir / "heartbeat.ts"
+    shutdown_flag.unlink(missing_ok=True)
+    heartbeat_file.unlink(missing_ok=True)
+    if args.shutdown_token:
+        env["BYEMARK_SHUTDOWN_TOKEN"] = args.shutdown_token
+        env["BYEMARK_CONTROL_DIR"] = str(ctrl_dir)
 
     server_cmd = [
         sys.executable,
@@ -161,17 +173,50 @@ def main() -> int:
         if not url_ready.wait(timeout=60.0):
             print("[launch] Timed out waiting for trycloudflare URL.", file=sys.stderr, flush=True)
 
-    end_time = time.time() + args.duration_minutes * 60.0 if args.duration_minutes > 0 else None
+    start_mon = time.time()
+    end_time = start_mon + args.duration_minutes * 60.0 if args.duration_minutes > 0 else None
+    hb_timeout = float(args.heartbeat_timeout_sec or 0.0)
+    hb_grace_until = start_mon + max(120.0, hb_timeout)
+
+    if args.duration_minutes > 0:
+        print(f"[launch] Auto-shutdown timer armed: {args.duration_minutes:.0f} min", flush=True)
+    if hb_timeout > 0:
+        print(f"[launch] Terminal disconnect watchdog armed: {hb_timeout:.0f}s heartbeat timeout", flush=True)
+
     try:
         while server_proc.poll() is None:
-            if end_time is not None and time.time() >= end_time:
-                print("[launch] Duration reached, shutting down cleanly.", flush=True)
+            now = time.time()
+            if shutdown_flag.exists():
+                print("[launch] Remote shutdown requested (Ctrl+C from local terminal). Stopping cleanly...", flush=True)
                 break
-            time.sleep(2.0)
+            if end_time is not None and now >= end_time:
+                print(f"[launch] Auto-shutdown timer ({args.duration_minutes:.0f}m) reached. Stopping cleanly...", flush=True)
+                break
+            if hb_timeout > 0:
+                if heartbeat_file.exists():
+                    try:
+                        last_hb = float(heartbeat_file.read_text(encoding="utf-8").strip())
+                    except Exception:
+                        last_hb = now
+                    if (now - last_hb) > hb_timeout:
+                        print(f"[launch] Local terminal disconnected (no heartbeat for {hb_timeout:.0f}s). Stopping to save GPU quota...", flush=True)
+                        break
+                elif now >= hb_grace_until:
+                    print("[launch] No initial terminal heartbeat received within grace window. Stopping to save GPU quota...", flush=True)
+                    break
+            time.sleep(1.5)
     finally:
         for p in (tunnel_proc, server_proc):
             if p is not None and p.poll() is None:
                 p.terminate()
+        for p in (tunnel_proc, server_proc):
+            if p is not None:
+                try:
+                    p.wait(timeout=5)
+                except Exception:
+                    p.kill()
+        shutdown_flag.unlink(missing_ok=True)
+        heartbeat_file.unlink(missing_ok=True)
     return 0
 
 

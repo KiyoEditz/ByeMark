@@ -3,7 +3,9 @@ param(
     [string]$DatasetSlug = "byemark-code",
     [string]$KernelSlug = "byemark-web-server",
     [string]$Message = "Push ByeMark bundle from local",
-    [int]$DurationMinutes = 510,
+    [int]$DurationMinutes = 30,
+    [int]$HeartbeatTimeoutSec = 90,
+    [switch]$Detach,
     [switch]$NoRelay,
     [switch]$SkipWaitUrl,
     [int]$WaitUrlTimeoutSec = 240
@@ -24,7 +26,7 @@ try {
     Pop-Location
 }
 
-# 2. Optional ephemeral ntfy.sh topic so Kaggle sends the live QuickTunnel URL back to this terminal
+# 2. Ephemeral ntfy.sh topic + secret shutdown token for Ctrl+C & disconnect quota safety
 $NotifyTopic = ""
 $NotifyUrl = ""
 if (-not $NoRelay) {
@@ -33,10 +35,15 @@ if (-not $NoRelay) {
     $NotifyUrl = "https://ntfy.sh/$NotifyTopic"
 }
 
+$ShutdownToken = [Guid]::NewGuid().ToString("N")
+$EffectiveHbTimeout = if ($Detach -or $NoRelay -or $SkipWaitUrl) { 0 } else { $HeartbeatTimeoutSec }
+
 $RuntimeCfg = @{
     mode = "serve"
     duration_minutes = $DurationMinutes
     notify_url = $NotifyUrl
+    shutdown_token = $ShutdownToken
+    heartbeat_timeout_sec = $EffectiveHbTimeout
 } | ConvertTo-Json -Depth 4
 [System.IO.File]::WriteAllText((Join-Path $StageDir "runtime_config.json"), $RuntimeCfg, [System.Text.UTF8Encoding]::new($false))
 
@@ -72,13 +79,13 @@ for ($w = 0; $w -lt 20; $w++) {
 }
 
 # 4. Push headless GPU server kernel
-Write-Host "[kaggle-push] Pushing headless GPU kernel $KaggleUser/$KernelSlug..."
+Write-Host "[kaggle-push] Pushing headless GPU kernel $KaggleUser/$KernelSlug (auto-shutdown: ${DurationMinutes}m)..."
 & kaggle kernels push -p (Join-Path $RepoRoot "deploy\kaggle")
 if ($LASTEXITCODE -ne 0) { throw "Failed to push Kaggle server kernel" }
 
 if ($NoRelay -or $SkipWaitUrl) {
-    Write-Host "[kaggle-push] Kernel pushed! Check status with:"
-    Write-Host "  kaggle kernels status $KaggleUser/$KernelSlug"
+    Write-Host "[kaggle-push] Kernel pushed! Auto-shutdown armed for ${DurationMinutes}m."
+    Write-Host "  Check status: kaggle kernels status $KaggleUser/$KernelSlug"
     exit 0
 }
 
@@ -118,13 +125,48 @@ while ($elapsed -lt $WaitUrlTimeoutSec) {
     Write-Host "[kaggle-push] (${elapsed}s) $($st.Trim())"
 }
 
-if ($liveUrl) {
-    Write-Host ""
-    Write-Host "================================================================"
-    Write-Host "BYEMARK LIVE WEB CONVERTER: $liveUrl"
-    Write-Host "================================================================"
-    Write-Host "Open the URL above from any phone, tablet, or desktop."
-} else {
+if (-not $liveUrl) {
     Write-Host "[kaggle-push] Tunnel URL did not arrive within ${WaitUrlTimeoutSec}s."
     Write-Host "Check kernel status: kaggle kernels status $KaggleUser/$KernelSlug"
+    exit 1
+}
+
+Write-Host ""
+Write-Host "================================================================"
+Write-Host "BYEMARK LIVE WEB CONVERTER: $liveUrl"
+Write-Host "Auto-shutdown timer: ${DurationMinutes} minutes"
+Write-Host "================================================================"
+
+if ($Detach) {
+    Write-Host "[kaggle-push] Detached mode: server will auto-shutdown after ${DurationMinutes} minutes."
+    exit 0
+}
+
+# 6. Attached quota-guard loop: heartbeats every 20s + instant remote shutdown on Ctrl+C!
+Write-Host "[kaggle-push] Quota guard active. Press Ctrl+C anytime to shut down Kaggle GPU immediately."
+$headers = @{ "X-Shutdown-Token" = $ShutdownToken }
+$sessionEnd = (Get-Date).AddMinutes($DurationMinutes)
+
+try {
+    while ((Get-Date) -lt $sessionEnd) {
+        try {
+            $null = Invoke-WebRequest -Uri "$liveUrl/api/admin/heartbeat" -Method Post -Headers $headers -UseBasicParsing -TimeoutSec 10
+        } catch {
+            Write-Host "[kaggle-push] Heartbeat warning (server may have stopped): $($_.Exception.Message)"
+        }
+        $remaining = [Math]::Max(0, [int](($sessionEnd - (Get-Date)).TotalMinutes))
+        Write-Host -NoNewline "`r[kaggle-push] Live | Auto-shutdown in ~${remaining}m | Press Ctrl+C to stop GPU   "
+        Start-Sleep -Seconds 20
+    }
+    Write-Host ""
+    Write-Host "[kaggle-push] Session reached ${DurationMinutes}m auto-shutdown limit."
+} finally {
+    Write-Host ""
+    Write-Host "[kaggle-push] Disconnecting -> sending immediate shutdown signal to Kaggle GPU..."
+    try {
+        $null = Invoke-WebRequest -Uri "$liveUrl/api/admin/shutdown" -Method Post -Headers $headers -UseBasicParsing -TimeoutSec 10
+        Write-Host "[kaggle-push] Shutdown signal delivered! Kaggle GPU kernel is stopping now."
+    } catch {
+        Write-Host "[kaggle-push] Shutdown endpoint unreachable (kernel already stopping or will stop within ${EffectiveHbTimeout}s via heartbeat watchdog)."
+    }
 }
