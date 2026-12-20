@@ -71,28 +71,9 @@ Verified end-to-end on a Kaggle GPU using a real `720×1280` 30 fps Bilibili vid
 
 ### Video Comparison (With Original Audio)
 
-<table align="center">
-  <thead>
-    <tr>
-      <th align="center">Before (Original + Audio)</th>
-      <th align="center">After (Cleaned by ByeMark + Original Audio)</th>
-    </tr>
-  </thead>
-  <tbody>
-    <tr>
-      <td align="center">
-        <a href="assets/examples/demo_before.mp4">
-          <img src="assets/examples/demo_before_poster.png" alt="Original watermarked video preview" width="320">
-        </a>
-      </td>
-      <td align="center">
-        <a href="assets/examples/demo_after.mp4">
-          <img src="assets/examples/demo_after_poster.png" alt="Cleaned video preview" width="320">
-        </a>
-      </td>
-    </tr>
-  </tbody>
-</table>
+| Before (Original + Audio) | After (Cleaned by ByeMark + Original Audio) |
+| :---: | :---: |
+| <video src="https://github.com/user-attachments/assets/ebd353e0-62c8-42c4-8af5-b8643b4df3db" width="320" controls></video> | <video src="https://github.com/user-attachments/assets/d5c0bc73-1fad-48e6-af6d-ae9e76985b93" width="320" controls></video> |
 
 ---
 
