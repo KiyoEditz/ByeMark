@@ -1,0 +1,24 @@
+[
+ {
+  "scope": "app",
+  "shape": "app screen",
+  "theme": "Console",
+  "axes": "dark/grotesk-sans/chromatic-amber",
+  "hero": "none",
+  "nav": "top bar with wordmark, runtime readout, and mode switch",
+  "footer": "none",
+  "imagery": "live canvas preview and before/after comparator",
+  "photos": [],
+  "entry": "web/index.html",
+  "fingerprint": "app-console-workbench",
+  "sections": [
+   "Topbar",
+   "Workbench"
+  ],
+  "signature": "unified stage canvas with live mask overlay and before/after comparator",
+  "waived": [],
+  "prompt": "ByeMark minimalist online watermark converter",
+  "date": "2026-12-20",
+  "mode": "build"
+ }
+]

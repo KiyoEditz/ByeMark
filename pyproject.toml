@@ -1,0 +1,33 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "byemark"
+version = "0.1.0"
+description = "Pixel-precise watermark detection, masking, and ROI-only inpainting for images, GIFs, and videos."
+requires-python = ">=3.10"
+dependencies = [
+    "numpy>=1.24.0",
+    "pillow>=10.0.0",
+    "opencv-python-headless>=4.8.0",
+    "fastapi>=0.115.0",
+    "uvicorn[standard]>=0.30.0",
+    "python-multipart>=0.0.9",
+]
+
+[project.optional-dependencies]
+gpu = [
+    "torch>=2.1.0",
+    "torchvision>=0.16.0",
+    "transformers>=4.44.0",
+    "accelerate>=0.30.0",
+    "rapidocr-onnxruntime>=1.3.24",
+    "scipy>=1.11.0",
+]
+
+[project.scripts]
+byemark = "byemark.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["byemark*", "server*", "deploy*"]

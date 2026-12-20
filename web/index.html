@@ -1,0 +1,218 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ByeMark: Pixel-Precise Unwatermark</title>
+  <meta name="description" content="Online visual media watermark remover for images, GIFs, and videos using similarity detection and ROI-only redraw.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible+Mono:wght@400;500&family=Host+Grotesk:wght@400;500&display=swap" rel="stylesheet">
+  <script>
+    (function () {
+      var saved = localStorage.getItem("byemark-mode");
+      if (saved === "dark" || saved === "light") document.documentElement.dataset.mode = saved;
+    })();
+  </script>
+  <link rel="stylesheet" href="/static/app.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="container topbar__inner">
+      <a class="brand" href="/">
+        <svg class="brand__mark" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+          <rect x="3" y="3" width="18" height="18" rx="3"></rect>
+          <path d="M8 8h5v5H8z"></path>
+          <path d="M13 13l4 4"></path>
+        </svg>
+        <span>ByeMark</span>
+      </a>
+      <div class="topbar__right">
+        <span class="runtime-pill measured" id="runtimePill">Connecting</span>
+        <button type="button" class="btn btn--icon btn--sm" id="themeToggle" aria-label="Switch color mode">
+          <svg class="icon-sm" id="themeIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+            <circle cx="12" cy="12" r="4"></circle>
+            <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"></path>
+          </svg>
+          <span id="themeLabel">Theme</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="container workspace">
+    <div class="workspace__intro">
+      <h1>Watermark converter</h1>
+      <p class="workspace__subtitle">Redraws only the masked watermark pixels across images, GIFs, and videos.</p>
+    </div>
+
+    <section class="workbench" aria-label="Converter workbench">
+      <!-- Left: Visual media canvas & result view -->
+      <div class="stage-pane">
+        <div class="stage-header">
+          <div class="view-tabs" role="tablist" aria-label="Canvas views">
+            <button type="button" class="tab-btn" role="tab" data-view="preview" aria-selected="true" disabled>Source</button>
+            <button type="button" class="tab-btn" role="tab" data-view="overlay" aria-selected="false" disabled>Mask</button>
+            <button type="button" class="tab-btn" role="tab" data-view="result" aria-selected="false" disabled>Result</button>
+          </div>
+          <button type="button" class="btn btn--sm" id="replaceMediaBtn" hidden>New file</button>
+        </div>
+
+        <div class="stage-canvas-wrap">
+          <input type="file" id="mediaInput" class="visually-hidden" accept="image/*,video/*,.mkv,.avi,.flv,.webp,.gif">
+
+          <label for="mediaInput" class="dropzone" id="dropzone">
+            <svg class="dropzone__icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
+              <path d="M12 16V4m0 0l-4 4m4-4l4 4"></path>
+              <path d="M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"></path>
+            </svg>
+            <span class="dropzone__title">Drop a video, GIF, or image</span>
+            <span class="dropzone__hint">MP4, MKV, MOV, WebM, GIF, PNG, JPG, WebP. Large videos upload in 8 MB chunks.</span>
+          </label>
+
+          <div class="media-stage" id="previewStage" hidden>
+            <img id="previewImg" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='1' height='1'/%3E" alt="Uploaded media frame preview">
+            <canvas id="overlayCanvas" class="overlay-canvas" aria-label="Watermark selection overlay"></canvas>
+          </div>
+
+          <div class="result-view" id="resultStage" hidden>
+            <div class="compare-toggle" id="videoCompareBar" hidden>
+              <button type="button" class="tab-btn" data-video-side="after" aria-selected="true">Cleaned</button>
+              <button type="button" class="tab-btn" data-video-side="before" aria-selected="false">Original</button>
+            </div>
+
+            <video id="resultVideo" controls playsinline poster="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='9'/%3E" hidden></video>
+
+            <div class="compare-slider-wrap" id="imageCompareWrap" hidden>
+              <img id="resultImgAfter" class="compare-after" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='1' height='1'/%3E" alt="Cleaned output image">
+              <div class="compare-before-clip" id="compareClip">
+                <img id="resultImgBefore" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='1' height='1'/%3E" alt="Original input image">
+              </div>
+            </div>
+            <input type="range" id="compareSlider" class="compare-range" min="0" max="100" value="50" aria-label="Before and after split" hidden>
+          </div>
+        </div>
+
+        <div class="stage-footer">
+          <div class="meta-list" id="metaList">
+            <span class="meta-item">No file loaded</span>
+          </div>
+          <a class="btn btn--primary btn--sm" id="downloadBtn" href="#" download hidden>Download</a>
+        </div>
+      </div>
+
+      <!-- Right: Minimalist controls -->
+      <aside class="control-pane" aria-label="Detection and removal controls">
+        <div class="control-body">
+          <div class="field">
+            <span class="field__label">Detector mode</span>
+            <div class="mode-grid" role="group" aria-label="Detection mode">
+              <button type="button" class="mode-btn" data-mode="auto" aria-pressed="true">Auto</button>
+              <button type="button" class="mode-btn" data-mode="text" aria-pressed="false">Text</button>
+              <button type="button" class="mode-btn" data-mode="image" aria-pressed="false">Image</button>
+              <button type="button" class="mode-btn" data-mode="manual" aria-pressed="false">Box</button>
+            </div>
+            <p class="field__help" id="modeHelp">Detects static overlays and brand marks automatically across frames.</p>
+          </div>
+
+          <!-- Text similarity input -->
+          <div class="field" id="textField" hidden>
+            <label class="field__label" for="textPromptInput">Watermark text or description</label>
+            <input type="text" id="textPromptInput" class="text-input" placeholder="bilibili, uploader name, or white text logo">
+            <div class="quick-chips">
+              <button type="button" class="chip-btn" data-prompt="bilibili">bilibili</button>
+              <button type="button" class="chip-btn" data-prompt="white text watermark">white text watermark</button>
+              <button type="button" class="chip-btn" data-prompt="corner logo">corner logo</button>
+            </div>
+          </div>
+
+          <!-- Reference image similarity input -->
+          <div class="field" id="refField" hidden>
+            <span class="field__label">Reference watermark image</span>
+            <input type="file" id="refInput" class="visually-hidden" accept="image/*">
+            <label for="refInput" class="ref-drop" id="refDrop">
+              <img id="refThumb" class="ref-thumb" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='1' height='1'/%3E" alt="" hidden>
+              <div>
+                <div class="field__label" id="refName">Choose reference crop</div>
+                <div class="field__help">Crop of the logo or text to locate by similarity.</div>
+              </div>
+            </label>
+          </div>
+
+          <!-- Manual box hint -->
+          <div class="field" id="manualField" hidden>
+            <span class="field__label">Manual selection</span>
+            <p class="field__help">Drag directly on the preview frame to draw one or more boxes.</p>
+            <div>
+              <button type="button" class="btn btn--sm" id="clearBoxesBtn">Clear boxes</button>
+            </div>
+          </div>
+
+          <!-- Progressive disclosure tuning -->
+          <details class="tuning-panel">
+            <summary>
+              <span>Refinement settings</span>
+              <span class="measured" id="tuningSummary">5px / hybrid</span>
+            </summary>
+            <div class="tuning-grid">
+              <div class="field">
+                <div class="range-row">
+                  <label class="field__label" for="dilateRange">Mask expand</label>
+                  <span class="measured" id="dilateVal">5px</span>
+                </div>
+                <input type="range" id="dilateRange" class="range-input" min="0" max="14" value="5">
+              </div>
+
+              <div class="field">
+                <div class="range-row">
+                  <label class="field__label" for="threshRange">Similarity</label>
+                  <span class="measured" id="threshVal">0.25</span>
+                </div>
+                <input type="range" id="threshRange" class="range-input" min="0.10" max="0.75" step="0.05" value="0.25">
+              </div>
+
+              <div class="field">
+                <label class="field__label" for="maskModeSelect">Mask precision</label>
+                <select id="maskModeSelect" class="select-input">
+                  <option value="hybrid" selected>Hybrid (SAM + stroke)</option>
+                  <option value="stroke">Stroke only</option>
+                  <option value="sam">SAM 2 only</option>
+                  <option value="bbox">Full box</option>
+                </select>
+              </div>
+
+              <div class="field">
+                <label class="field__label" for="engineSelect">Redraw engine</label>
+                <select id="engineSelect" class="select-input">
+                  <option value="temporal_lama" selected>Temporal LaMa</option>
+                  <option value="lama">LaMa (per frame)</option>
+                  <option value="opencv">OpenCV fast</option>
+                </select>
+              </div>
+            </div>
+          </details>
+
+          <div class="status-box" id="statusBox" role="status" aria-live="polite" data-tone="neutral">
+            <div class="status-row">
+              <span id="statusMessage">Upload a file to begin.</span>
+              <span class="status-pct" id="statusPct">0%</span>
+            </div>
+            <div class="progress-track">
+              <div class="progress-fill" id="progressFill"></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="control-actions">
+          <div class="action-row">
+            <button type="button" class="btn" id="detectBtn" disabled>Preview mask</button>
+            <button type="button" class="btn btn--primary" id="removeBtn" disabled>Remove watermark</button>
+          </div>
+        </div>
+      </aside>
+    </section>
+  </main>
+
+  <script src="/static/app.js" defer></script>
+</body>
+</html>
