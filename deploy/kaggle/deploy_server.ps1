@@ -80,8 +80,11 @@ for ($w = 0; $w -lt 20; $w++) {
 
 # 4. Push headless GPU server kernel
 Write-Host "[kaggle-push] Pushing headless GPU kernel $KaggleUser/$KernelSlug (auto-shutdown: ${DurationMinutes}m)..."
-& kaggle kernels push -p (Join-Path $RepoRoot "deploy\kaggle")
-if ($LASTEXITCODE -ne 0) { throw "Failed to push Kaggle server kernel" }
+$pushOut = (& kaggle kernels push -p (Join-Path $RepoRoot "deploy\kaggle") 2>&1) | Out-String
+Write-Host $pushOut.Trim()
+if ($LASTEXITCODE -ne 0 -or $pushOut -match "Kernel push error") {
+    throw "Kaggle rejected kernel push. If 'Maximum batch GPU session count' was reached, stop old active sessions at https://www.kaggle.com/code/$KaggleUser/$KernelSlug"
+}
 
 if ($NoRelay -or $SkipWaitUrl) {
     Write-Host "[kaggle-push] Kernel pushed! Auto-shutdown armed for ${DurationMinutes}m."
