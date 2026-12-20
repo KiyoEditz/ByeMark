@@ -12,7 +12,7 @@
   <img src="https://img.shields.io/badge/Tunnel-Cloudflare%20Quick%20Tunnel-F38020?style=flat-square&logo=cloudflare&logoColor=white" alt="Cloudflare Quick Tunnel">
   <img src="https://img.shields.io/badge/Server-FastAPI%20%2B%20SSE-009688?style=flat-square&logo=fastapi&logoColor=white" alt="FastAPI">
   <img src="https://img.shields.io/badge/Media-Image%20%7C%20GIF%20%7C%20Video-6E56CF?style=flat-square" alt="Full Visual Media">
-  <img src="https://img.shields.io/badge/License-MIT-2EA043?style=flat-square" alt="MIT License">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-All%20Rights%20Reserved-D93F0B?style=flat-square" alt="All Rights Reserved"></a>
 </p>
 
 <p>
@@ -71,14 +71,28 @@ Verified end-to-end on a Kaggle GPU using a real `720×1280` 30 fps Bilibili vid
 
 ### Video Comparison (With Original Audio)
 
-Click either preview below to play the full `720×1280` H.264 + AAC video directly on GitHub (original stereo audio preserved):
-
-| Before (Original Watermarked + Audio) | After (Cleaned by ByeMark + Original Audio) |
-| :---: | :---: |
-| [![Play Original Video](assets/examples/demo_before_poster.png)](https://github.com/KiyoEditz/ByeMark/blob/main/assets/examples/demo_before.mp4) | [![Play Cleaned Video](assets/examples/demo_after_poster.png)](https://github.com/KiyoEditz/ByeMark/blob/main/assets/examples/demo_after.mp4) |
-| **[▶ Play Original (`demo_before.mp4`)](https://github.com/KiyoEditz/ByeMark/blob/main/assets/examples/demo_before.mp4)** | **[▶ Play Cleaned (`demo_after.mp4`)](https://github.com/KiyoEditz/ByeMark/blob/main/assets/examples/demo_after.mp4)** |
-
-> **Tip for inline GitHub playback:** GitHub sanitizes `<video>` tags pointing to repo-relative files. To play videos inline directly inside the README page itself, drag-and-drop `assets/examples/demo_before.mp4` and `assets/examples/demo_after.mp4` into the GitHub web editor to generate `https://github.com/user-attachments/assets/...` URLs.
+<table align="center">
+  <thead>
+    <tr>
+      <th align="center">Before (Original + Audio)</th>
+      <th align="center">After (Cleaned by ByeMark + Original Audio)</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td align="center">
+        <a href="assets/examples/demo_before.mp4">
+          <img src="assets/examples/demo_before_poster.png" alt="Original watermarked video preview" width="320">
+        </a>
+      </td>
+      <td align="center">
+        <a href="assets/examples/demo_after.mp4">
+          <img src="assets/examples/demo_after_poster.png" alt="Cleaned video preview" width="320">
+        </a>
+      </td>
+    </tr>
+  </tbody>
+</table>
 
 ---
 
@@ -285,5 +299,16 @@ ByeMark/
 ├── pyproject.toml
 ├── requirements.txt
 ├── LICENSE
+├── THIRD_PARTY_NOTICES.md
 └── README.md
 ```
+
+---
+
+## License & Third-Party Notices
+
+**Copyright © 2026 KiyoEditz. All Rights Reserved.**
+
+This repository is publicly viewable, but no permission is granted to copy, modify, redistribute, or use ByeMark's original source code without prior written permission from the author. Any separately granted permission may be revoked at any time. See [LICENSE](LICENSE) for full terms.
+
+External AI models (`OWLv2`, `SAM 2 / SAM`, `Big-LaMa`, `RapidOCR`), Python libraries, and CLI tools (`FFmpeg`, `cloudflared`) are downloaded separately at runtime and remain governed by their respective open-source licenses—see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

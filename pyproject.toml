@@ -6,6 +6,7 @@ build-backend = "setuptools.build_meta"
 name = "byemark"
 version = "0.1.0"
 description = "Pixel-precise watermark detection, masking, and ROI-only inpainting for images, GIFs, and videos."
+license = { text = "Proprietary - All Rights Reserved" }
 requires-python = ">=3.10"
 dependencies = [
     "numpy>=1.24.0",

@@ -1,21 +1,32 @@
-MIT License
+ByeMark — Proprietary License (All Rights Reserved)
 
-Copyright (c) 2026 KiyoEditz
+Copyright (c) 2026 KiyoEditz. All rights reserved.
 
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
+1. Ownership and Reservation of Rights
+This repository and all original source code, scripts, web interface assets,
+and documentation ("ByeMark") are the exclusive property of KiyoEditz. Making
+this repository publicly viewable does NOT grant any license or right to copy,
+modify, merge, publish, distribute, sublicense, sell, or otherwise use ByeMark
+in whole or in part without prior express written permission from KiyoEditz.
 
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
+2. Revocable Permission
+Any permission, evaluation access, or separate license granted by KiyoEditz
+outside this notice is personal, non-transferable, and revocable by KiyoEditz
+at any time, with or without prior notice, unless explicitly stated otherwise
+in a signed written agreement.
 
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
+3. No Warranty
+ByeMark is provided "AS IS", without warranty of any kind, express or implied,
+including but not limited to merchantability, fitness for a particular purpose,
+and non-infringement. In no event shall the copyright holder be liable for any
+claim, damages, or other liability arising from or in connection with ByeMark.
+
+4. Third-Party Software and Models
+ByeMark invokes third-party open-source libraries, external CLI tools, and
+pre-trained machine learning models downloaded separately at runtime. Nothing
+in this license claims ownership over, modifies, or restricts those third-party
+components, which remain subject to their respective licenses as documented in
+THIRD_PARTY_NOTICES.md.
+
+For licensing or permission inquiries, contact KiyoEditz via GitHub:
+https://github.com/KiyoEditz/ByeMark
