@@ -17,7 +17,7 @@ def locate_inputs() -> tuple[Path, Path]:
     code_root: Path | None = None
     video_path: Path | None = None
 
-    for p in inp.rglob("bilibili-BV19naF66Ebs-720p.mp4"):
+    for p in inp.rglob("*.mp4"):
         video_path = p
         break
 

@@ -69,6 +69,17 @@ Verified end-to-end on a Kaggle GPU using a real `720×1280` 30 fps Bilibili vid
 - **Audio & timing:** All `475` frames preserved at `30 fps` with original AAC audio copied losslessly (`-c:a copy`).
 - **Cold Kaggle GPU runtime:** `83.2s` total (including first-time `big-lama.pt` download + 475 frames).
 
+### Video Comparison (With Original Audio)
+
+Click either preview below to play the full `720×1280` H.264 + AAC video directly on GitHub (original stereo audio preserved):
+
+| Before (Original Watermarked + Audio) | After (Cleaned by ByeMark + Original Audio) |
+| :---: | :---: |
+| [![Play Original Video](assets/examples/demo_before_poster.png)](https://github.com/KiyoEditz/ByeMark/blob/main/assets/examples/demo_before.mp4) | [![Play Cleaned Video](assets/examples/demo_after_poster.png)](https://github.com/KiyoEditz/ByeMark/blob/main/assets/examples/demo_after.mp4) |
+| **[▶ Play Original (`demo_before.mp4`)](https://github.com/KiyoEditz/ByeMark/blob/main/assets/examples/demo_before.mp4)** | **[▶ Play Cleaned (`demo_after.mp4`)](https://github.com/KiyoEditz/ByeMark/blob/main/assets/examples/demo_after.mp4)** |
+
+> **Tip for inline GitHub playback:** GitHub sanitizes `<video>` tags pointing to repo-relative files. To play videos inline directly inside the README page itself, drag-and-drop `assets/examples/demo_before.mp4` and `assets/examples/demo_after.mp4` into the GitHub web editor to generate `https://github.com/user-attachments/assets/...` URLs.
+
 ---
 
 ## How It Works

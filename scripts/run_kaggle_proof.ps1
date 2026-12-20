@@ -19,7 +19,9 @@ try {
 } finally {
     Pop-Location
 }
-Copy-Item (Join-Path $RepoRoot "bilibili-BV19naF66Ebs-720p.mp4") (Join-Path $StageDir "bilibili-BV19naF66Ebs-720p.mp4")
+$SampleVideo = Get-ChildItem $RepoRoot -Filter "*.mp4" | Select-Object -First 1
+if (-not $SampleVideo) { throw "No sample .mp4 video found in $RepoRoot" }
+Copy-Item $SampleVideo.FullName (Join-Path $StageDir $SampleVideo.Name)
 
 $Meta = @{
     title = "ByeMark Milestone 1 Proof Data"

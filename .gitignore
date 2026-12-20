@@ -6,6 +6,7 @@ venv/
 outputs/
 *.part
 *.mp4
+!assets/examples/*.mp4
 *.mkv
 *.mov
 *.avi
