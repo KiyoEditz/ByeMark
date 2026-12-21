@@ -4,6 +4,9 @@ __pycache__/
 venv/
 .byemark_jobs/
 .byemark_ctrl/
+deploy/config/kaggle.json
+**/kaggle.json
+!deploy/config/kaggle.json.example
 outputs/
 *.part
 *.mp4

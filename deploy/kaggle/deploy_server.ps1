@@ -1,5 +1,5 @@
 param(
-    [string]$KaggleUser = "yantimekarjaya",
+    [string]$KaggleUser = "",
     [string]$DatasetSlug = "byemark-code",
     [string]$KernelSlug = "byemark-web-server",
     [string]$Message = "Push ByeMark bundle from local",
@@ -12,19 +12,23 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
-$RepoRoot = Resolve-Path (Join-Path $PSScriptRoot "..\..")
-$StageDir = Join-Path $env:TEMP "byemark_kaggle_code_stage"
-if (Test-Path $StageDir) { Remove-Item -Recurse -Force $StageDir }
-New-Item -ItemType Directory -Force -Path $StageDir | Out-Null
+$RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..\..")).Path
+. (Join-Path $PSScriptRoot "resolve_kaggle_auth.ps1")
 
-# 1. Package local codebase into clean archive (Kaggle full push from local)
-$ZipPath = Join-Path $StageDir "byemark_bundle.zip"
-Push-Location $RepoRoot
-try {
-    Compress-Archive -Path "byemark","server","web","deploy","scripts","requirements.txt","pyproject.toml" -DestinationPath $ZipPath -Force
-} finally {
-    Pop-Location
+# 0. Resolve Kaggle account (Priority 1: deploy/config/kaggle.json -> Priority 2: Kaggle CLI package)
+$auth = Resolve-ByeMarkKaggleAuth -RepoRoot $RepoRoot -OverrideUser $KaggleUser
+$KaggleUser = $auth.Username
+
+$StageDir = Join-Path $env:TEMP "byemark_kaggle_code_stage"
+$KernelStageDir = Join-Path $env:TEMP "byemark_kaggle_kernel_stage"
+foreach ($d in @($StageDir, $KernelStageDir)) {
+    if (Test-Path $d) { Remove-Item -Recurse -Force $d }
+    New-Item -ItemType Directory -Force -Path $d | Out-Null
 }
+
+# 1. Package local codebase cleanly (never includes deploy/config/kaggle.json)
+$ZipPath = Join-Path $StageDir "byemark_bundle.zip"
+New-ByeMarkCodeBundle -RepoRoot $RepoRoot -DestinationZip $ZipPath
 
 # 2. Ephemeral ntfy.sh topic + secret shutdown token for Ctrl+C & disconnect quota safety
 $NotifyTopic = ""
@@ -54,7 +58,7 @@ $Meta = @{
 } | ConvertTo-Json -Depth 4
 [System.IO.File]::WriteAllText((Join-Path $StageDir "dataset-metadata.json"), $Meta, [System.Text.UTF8Encoding]::new($false))
 
-# 3. Sync private dataset to Kaggle
+# 3. Sync private dataset to active Kaggle account
 Write-Host "[kaggle-push] Syncing private dataset $KaggleUser/$DatasetSlug..."
 $prevEap = $ErrorActionPreference
 $ErrorActionPreference = "Continue"
@@ -78,9 +82,26 @@ for ($w = 0; $w -lt 20; $w++) {
     Start-Sleep -Seconds 5
 }
 
-# 4. Push headless GPU server kernel
+# 4. Generate dynamic kernel-metadata.json for the active account and push headless GPU kernel
+Copy-Item (Join-Path $PSScriptRoot "kaggle_server.py") (Join-Path $KernelStageDir "kaggle_server.py") -Force
+$KernelMeta = @{
+    id = "$KaggleUser/$KernelSlug"
+    title = "ByeMark Web Server"
+    code_file = "kaggle_server.py"
+    language = "python"
+    kernel_type = "script"
+    is_private = $true
+    enable_gpu = $true
+    enable_tpu = $false
+    enable_internet = $true
+    dataset_sources = @("$KaggleUser/$DatasetSlug")
+    competition_sources = @()
+    kernel_sources = @()
+} | ConvertTo-Json -Depth 4
+[System.IO.File]::WriteAllText((Join-Path $KernelStageDir "kernel-metadata.json"), $KernelMeta, [System.Text.UTF8Encoding]::new($false))
+
 Write-Host "[kaggle-push] Pushing headless GPU kernel $KaggleUser/$KernelSlug (auto-shutdown: ${DurationMinutes}m)..."
-$pushOut = (& kaggle kernels push -p (Join-Path $RepoRoot "deploy\kaggle") 2>&1) | Out-String
+$pushOut = (& kaggle kernels push -p $KernelStageDir 2>&1) | Out-String
 Write-Host $pushOut.Trim()
 if ($LASTEXITCODE -ne 0 -or $pushOut -match "Kernel push error") {
     throw "Kaggle rejected kernel push. If 'Maximum batch GPU session count' was reached, stop old active sessions at https://www.kaggle.com/code/$KaggleUser/$KernelSlug"
@@ -137,7 +158,7 @@ if (-not $liveUrl) {
 Write-Host ""
 Write-Host "================================================================"
 Write-Host "BYEMARK LIVE WEB CONVERTER: $liveUrl"
-Write-Host "Auto-shutdown timer: ${DurationMinutes} minutes"
+Write-Host "Account: $KaggleUser ($($auth.Source)) | Auto-shutdown: ${DurationMinutes}m"
 Write-Host "================================================================"
 
 if ($Detach) {

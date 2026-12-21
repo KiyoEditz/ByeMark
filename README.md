@@ -99,7 +99,10 @@ flowchart TD
 ByeMark is designed around **local-to-Kaggle headless execution**. You stay in your local terminal—no browser cells needed.
 
 ### Prerequisites
-- [Kaggle CLI](https://github.com/Kaggle/kaggle-api) installed and authenticated (`~/.kaggle/kaggle.json`).
+- [Kaggle CLI](https://github.com/Kaggle/kaggle-api) installed (`pip install kaggle`).
+- **Account Priority System:**
+  1. **Priority 1:** `deploy/config/kaggle.json` (project-local override, gitignored & excluded from uploads—great for switching Kaggle accounts seamlessly). See [deploy/config/README.md](deploy/config/README.md).
+  2. **Priority 2 (Fallback):** Global Kaggle CLI account (`~/.kaggle/kaggle.json` or `KAGGLE_*` env vars) if `deploy/config/kaggle.json` is missing or unset.
 
 ### Deploy Live Web Converter + Cloudflare Quick Tunnel
 ```powershell
