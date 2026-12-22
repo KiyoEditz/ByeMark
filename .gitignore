@@ -4,6 +4,8 @@ __pycache__/
 venv/
 .byemark_jobs/
 .byemark_ctrl/
+backups/
+deploy/config/*.json
 deploy/config/kaggle.json
 **/kaggle.json
 !deploy/config/kaggle.json.example

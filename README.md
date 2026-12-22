@@ -19,6 +19,7 @@
   <a href="#visual-proof">Visual Proof</a> •
   <a href="#how-it-works">How It Works</a> •
   <a href="#1-primary-kaggle-gpu-full-push-from-local">Kaggle Full Push</a> •
+  <a href="#android-termux-support">Termux</a> •
   <a href="#2-manual-cli--friendly-local-guide">Manual CLI</a> •
   <a href="#3-compatibility-google-colab-git-clone">Google Colab</a> •
   <a href="#python-api-example">Python API</a>
@@ -113,17 +114,35 @@ This single command:
 1. Bundles local source (`byemark/`, `server/`, `web/`, `deploy/`, `scripts/`) into private dataset `yantimekarjaya/byemark-code`.
 2. Pushes headless GPU kernel `yantimekarjaya/byemark-web-server` (`enable_gpu: true`, `enable_internet: true`).
 3. Starts FastAPI + Web UI + **Cloudflare Quick Tunnel** (`*.trycloudflare.com`).
-4. Prints the live public URL directly in your Windows terminal via an ephemeral `ntfy.sh` relay and keeps the terminal attached with a **GPU quota guard**:
-   - **Auto-shutdown after 30 minutes** by default (`-DurationMinutes 30`).
-   - **Instant shutdown on `Ctrl+C`** (sends a signed `POST /api/admin/shutdown` to stop the Kaggle GPU immediately).
-   - **Disconnect watchdog (`90s`)** stops the GPU automatically if the terminal closes unexpectedly.
+4. Prints the live public URL directly in your terminal and connects an authenticated **WebSocket Admin Agent** (`/ws/admin/agent`) providing:
+   - **Live Kaggle log streaming** straight into your terminal (`wss://`).
+   - **Idle-based 30-minute auto-shutdown** (`--idle-minutes 30`): counted from the latest job activity or terminal ping—never shuts down mid-job or prematurely while you're working.
+   - **Instant shutdown on `Ctrl+C`** (stops the Kaggle GPU kernel within seconds).
+   - **Automatic backup & on-demand sync:** Completed jobs are backed up locally into `./backups/jobs/<job_id>/` (storing **only** `original`, `cleaned`, and a small `thumb.jpg`—never intermediate frames). On subsequent Kaggle deploys, only the lightweight `jobs_index.json` + thumbnails are synced; opening any archived `/job/<id>` URL hydrates `original`/`cleaned` from your terminal on demand in 8 MB chunks.
 
 ```powershell
-# Optional deployment flags
-powershell -ExecutionPolicy Bypass -File .\deploy\kaggle\deploy_server.ps1 -DurationMinutes 30
-powershell -ExecutionPolicy Bypass -File .\deploy\kaggle\deploy_server.ps1 -Detach        # Exit terminal after URL prints (keeps 30m auto-shutdown)
-powershell -ExecutionPolicy Bypass -File .\deploy\kaggle\deploy_server.ps1 -NoRelay
+# Windows PowerShell (wraps deploy/kaggle/controller.py)
+powershell -ExecutionPolicy Bypass -File .\deploy\kaggle\deploy_server.ps1
+powershell -ExecutionPolicy Bypass -File .\deploy\kaggle\deploy_server.ps1 -IdleMinutes 30
+powershell -ExecutionPolicy Bypass -File .\deploy\kaggle\deploy_server.ps1 -Detach
+
+# Cross-platform Python (Windows, Linux, macOS, Android Termux)
+python deploy/kaggle/controller.py --idle-minutes 30
 ```
+
+### Android Termux Support
+
+Carry ByeMark in your pocket—deploy Kaggle GPU, stream live logs, auto-backup finished jobs to your phone, and stop the GPU with `Ctrl+C` directly from **Termux**:
+
+```bash
+git clone https://github.com/KiyoEditz/ByeMark.git
+cd ByeMark
+bash deploy/termux/setup_termux.sh
+
+# Add deploy/config/kaggle.json (Priority 1) or ~/.kaggle/kaggle.json (Priority 2), then launch:
+bash deploy/termux/start.sh
+```
+`start.sh` automatically acquires `termux-wake-lock` while connected (released on exit) and saves backups to `~/storage/downloads/ByeMarkBackups` when Android storage is linked (`termux-setup-storage`).
 
 ### Run Headless Proof Benchmark on Kaggle GPU
 ```powershell
@@ -233,19 +252,24 @@ The responsive Light/Dark Web UI (`web/`) works on phones, tablets, and desktops
 
 - **8 MB Chunked Uploads:** Uploads large HD videos cleanly without triggering Cloudflare's 100 MB request cap (`413`).
 - **Async Jobs + SSE Streaming:** Real-time frame progress without hitting Cloudflare's 100-second HTTP timeout (`524`).
-- **Interactive Workbench:** Preview source frames, inspect detected amber masks, drag manual boxes on canvas, compare Before/After with a split-slider (images) or synced player (videos), and download immediately.
+- **Per-Job URLs & History Sidebar:** Every job gets a reopenable URL (`/job/<job_id>`). The collapsible **Job History** sidebar lists previous jobs with extracted frame thumbnails and filenames, letting you navigate back to any completed job and re-download (hydrating archived media from your terminal backup on demand).
+- **Interactive Workbench:** Preview source frames, inspect detected masks, drag manual boxes on canvas, compare Before/After with a split-slider (images) or synced player with switcher below video.
 
 | Endpoint | Method | Description |
 | :--- | :---: | :--- |
-| `/api/health` | `GET` | Active GPU/CPU device status and chunk size |
+| `/api/health` | `GET` | Active GPU/CPU device status, chunk size, and terminal sync state |
+| `/api/jobs` | `GET` | List active and archived jobs for the History sidebar |
+| `/job/{job_id}` | `GET` | Direct shareable/reopenable URL for a specific job |
 | `/api/upload/init` | `POST` | Initialize a chunked upload session |
 | `/api/upload/{job_id}/chunk/{idx}` | `PUT` | Upload an 8 MB binary chunk |
-| `/api/upload/{job_id}/complete` | `POST` | Assemble file, probe media, extract preview frame |
+| `/api/upload/{job_id}/complete` | `POST` | Assemble file, probe media, extract preview & thumbnail |
 | `/api/jobs/{job_id}/reference` | `POST` | Upload a reference watermark crop (`image` mode) |
 | `/api/jobs/{job_id}/detect` | `POST` | Dry-run Stage 1 + Stage 2 and return overlay/mask preview |
 | `/api/jobs/{job_id}/process` | `POST` | Launch async Stage 3 ROI-only redraw |
+| `/api/jobs/{job_id}/hydrate` | `POST` | Fetch archived `original`/`cleaned` media from connected local terminal |
 | `/api/jobs/{job_id}/events` | `GET` | Live Server-Sent Events progress stream |
 | `/api/jobs/{job_id}/download` | `GET` | Download cleaned image, GIF, or video |
+| `/ws/admin/agent` | `WS` | Authenticated terminal WebSocket (live logs, ping, index sync, backup & hydration) |
 
 ---
 

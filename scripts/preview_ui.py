@@ -25,7 +25,7 @@ JOBS: dict[str, dict] = {}
 
 
 def _demo_file(kind: str) -> Path | None:
-    if kind == "preview":
+    if kind in ("preview", "thumb"):
         for p in (EXAMPLES_DIR / "demo_before_poster.png", PROOF_DEBUG / "01_detection_overlay.png"):
             if p.exists():
                 return p
@@ -76,7 +76,7 @@ class PreviewHandler(BaseHTTPRequestHandler):
         parsed = urlparse(self.path)
         path = parsed.path
 
-        if path == "/" or path == "/index.html":
+        if path == "/" or path == "/index.html" or path.startswith("/job/"):
             self._send_file(WEB_DIR / "index.html")
             return
 
@@ -90,7 +90,19 @@ class PreviewHandler(BaseHTTPRequestHandler):
             return
 
         if path == "/api/health":
-            self._send_json({"status": "ok", "cuda": False, "device": "UI Preview", "max_chunk_bytes": 8 * 1024 * 1024})
+            self._send_json({"status": "ok", "cuda": False, "device": "UI Preview", "max_chunk_bytes": 8 * 1024 * 1024, "terminal_synced": True})
+            return
+
+        if path == "/api/jobs":
+            self._send_json({"jobs": list(JOBS.values()), "terminal_synced": True})
+            return
+
+        if path.startswith("/api/jobs/") and path.count("/") == 3:
+            job_id = path.split("/")[3]
+            if job_id in JOBS:
+                self._send_json(JOBS[job_id])
+                return
+            self.send_error(404)
             return
 
         if path.startswith("/api/jobs/") and path.endswith("/events"):

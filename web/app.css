@@ -37,10 +37,17 @@
   flex-shrink: 0;
 }
 
+.topbar__left,
 .topbar__right {
   display: flex;
   align-items: center;
   gap: var(--space-sm);
+}
+
+.count-chip {
+  font-family: var(--font-outlier);
+  font-size: var(--text-xs);
+  color: var(--color-cool);
 }
 
 .runtime-pill {
@@ -71,6 +78,139 @@
 .workspace__subtitle {
   font-size: var(--text-sm);
   color: var(--color-muted);
+}
+
+/* Layout with collapsible Job History sidebar */
+.app-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-md);
+  align-items: start;
+}
+
+.app-layout[data-history-open="true"] {
+  grid-template-columns: 260px minmax(0, 1fr);
+}
+
+.history-sidebar {
+  display: none;
+  flex-direction: column;
+  background: var(--color-paper-2);
+  border: var(--rule-hair) solid var(--color-rule);
+  border-radius: var(--radius-card);
+  overflow: hidden;
+  max-height: 680px;
+}
+
+.app-layout[data-history-open="true"] .history-sidebar {
+  display: flex;
+}
+
+.history-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-xs);
+  padding: var(--space-sm) var(--space-md);
+  border-bottom: var(--rule-hair) solid var(--color-rule);
+  min-height: 48px;
+}
+
+.history-head__actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2xs);
+}
+
+.history-close {
+  display: none;
+}
+
+.history-list {
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+  padding: var(--space-xs);
+  gap: var(--space-2xs);
+}
+
+.history-empty {
+  padding: var(--space-md) var(--space-sm);
+  font-size: var(--text-xs);
+  color: var(--color-muted);
+}
+
+.history-item {
+  appearance: none;
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr);
+  gap: var(--space-xs);
+  align-items: center;
+  width: 100%;
+  padding: var(--space-xs);
+  border: var(--rule-hair) solid transparent;
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: var(--color-ink);
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+  transition: background-color var(--dur-micro) var(--ease-out), border-color var(--dur-micro) var(--ease-out);
+}
+
+.history-item:hover {
+  background: var(--color-paper-3);
+  border-color: var(--color-rule);
+}
+
+.history-item[aria-current="page"] {
+  background: var(--color-paper-3);
+  border-color: var(--color-rule-2);
+  box-shadow: inset 2px 0 0 0 var(--color-cool);
+}
+
+.history-thumb {
+  width: 44px;
+  height: 44px;
+  object-fit: cover;
+  border-radius: var(--radius-chip);
+  border: var(--rule-hair) solid var(--color-rule);
+  background: var(--color-paper);
+}
+
+.history-info {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3xs);
+}
+
+.history-name {
+  font-size: var(--text-sm);
+  font-weight: 500;
+  color: var(--color-ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.history-meta {
+  display: flex;
+  align-items: center;
+  gap: var(--space-xs);
+  font-family: var(--font-outlier);
+  font-size: var(--text-xs);
+  color: var(--color-muted);
+}
+
+.history-tag {
+  color: var(--color-cool);
+}
+
+.stage-header__actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-xs);
 }
 
 /* Unified hairline-divided surface */
@@ -630,6 +770,27 @@
 }
 
 /* Responsive mobile layout */
+@media (max-width: 60rem) {
+  .app-layout[data-history-open="true"] {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .app-layout[data-history-open="true"] .history-sidebar {
+    position: fixed;
+    inset: 56px auto 0 0;
+    width: min(300px, 86vw);
+    max-height: none;
+    border-radius: 0;
+    border-left: 0;
+    border-bottom: 0;
+    z-index: var(--z-modal);
+  }
+
+  .history-close {
+    display: inline-flex;
+  }
+}
+
 @media (max-width: 56rem) {
   .workbench {
     grid-template-columns: minmax(0, 1fr);

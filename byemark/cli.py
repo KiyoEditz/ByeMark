@@ -15,13 +15,15 @@ MAIN_GUIDE = """ByeMark — Pixel-Precise Watermark Converter
 =============================================
 
 Available Commands:
-  python -m byemark help [topic]   Show this guide or topic details (run, serve, kaggle, colab)
+  python -m byemark help [topic]   Show this guide or topic details (run, serve, kaggle, termux, colab)
   python -m byemark run            Remove watermarks from an image, GIF, or video via CLI
   python -m byemark serve          Start the Web UI server (+ Cloudflare Quick Tunnel)
 
-1. Primary Workflow — Kaggle GPU (Full Push from Local)
-  Deploy live Web Converter + Quick Tunnel:
-    powershell -ExecutionPolicy Bypass -File .\\deploy\\kaggle\\deploy_server.ps1
+1. Primary Workflow — Kaggle GPU (Full Push from Local / Android Termux)
+  Deploy live Web Converter + Quick Tunnel + WS live logs + local backup sync:
+    Windows:        powershell -ExecutionPolicy Bypass -File .\\deploy\\kaggle\\deploy_server.ps1
+    Cross-platform: python deploy/kaggle/controller.py
+    Android Termux: bash deploy/termux/start.sh
 
   Run Milestone 1 proof on Kaggle GPU:
     powershell -ExecutionPolicy Bypass -File .\\scripts\\run_kaggle_proof.ps1
@@ -52,7 +54,7 @@ Available Commands:
     python deploy/colab/run_colab.py                 # Web UI + Quick Tunnel
     python deploy/colab/run_colab.py --manual-only   # Setup only for manual CLI runs
 
-Tip: Run `python -m byemark help <topic>` for detailed options (`run`, `serve`, `kaggle`, `colab`).
+Tip: Run `python -m byemark help <topic>` for detailed options (`run`, `serve`, `kaggle`, `termux`, `colab`).
 """
 
 TOPIC_GUIDES: dict[str, str] = {
@@ -60,24 +62,49 @@ TOPIC_GUIDES: dict[str, str] = {
 ============================================================
 
 Prerequisites:
-  - Kaggle CLI installed & authenticated (~/.kaggle/kaggle.json)
+  - Kaggle credentials in `deploy/config/kaggle.json` (Priority 1) or `~/.kaggle/kaggle.json` (Priority 2)
 
-1. Deploy Live Web Converter + Cloudflare Quick Tunnel:
-     powershell -ExecutionPolicy Bypass -File .\\deploy\\kaggle\\deploy_server.ps1
+1. Deploy Live Web Converter + Cloudflare Quick Tunnel + WS Live Logs + Backup Sync:
+     Windows:        powershell -ExecutionPolicy Bypass -File .\\deploy\\kaggle\\deploy_server.ps1
+     Cross-platform: python deploy/kaggle/controller.py
 
-   Optional flags:
-     -DurationMinutes 30    Auto-shutdown timer on Kaggle (default: 30 min)
-     -Detach                Exit terminal after URL prints (keeps 30m auto-shutdown)
-     -NoRelay               Skip ephemeral ntfy.sh relay (read URL from Kaggle logs instead)
-     -SkipWaitUrl           Push and exit immediately without waiting for boot
+   Optional flags (PowerShell / Python):
+     -IdleMinutes 30    / --idle-minutes 30     Idle auto-shutdown after 30m since last job or terminal ping
+     -BackupDir <path>  / --backup-dir <path>   Local backup folder (stores only original, cleaned, thumb, JSON index)
+     -Detach            / --detach              Exit terminal after URL prints (disables WS logs/backup hydration)
+     -NoRelay           / --no-relay            Skip ephemeral ntfy.sh relay (read URL from Kaggle logs instead)
+     -SkipWaitUrl       / --skip-wait-url       Push and exit immediately without waiting for boot
    Press Ctrl+C in the attached terminal to shut down the Kaggle GPU kernel immediately.
 
 2. Run Headless Batch Proof on Sample Video:
      powershell -ExecutionPolicy Bypass -File .\\scripts\\run_kaggle_proof.ps1
 
 3. Check Status / Download Outputs Manually:
-     kaggle kernels status yantimekarjaya/byemark-web-server
-     kaggle kernels output yantimekarjaya/byemark-web-server -p .\\outputs\\server_logs
+     kaggle kernels status <your-kaggle-username>/byemark-web-server
+     kaggle kernels output <your-kaggle-username>/byemark-web-server -p .\\outputs\\server_logs
+""",
+    "termux": """ByeMark — Android Termux Portable Controller Guide
+==================================================
+
+Run Kaggle GPU sessions, stream live logs over WebSocket, and automatically back up
+completed jobs (original + cleaned + thumbnail only) directly from Android Termux:
+
+  1. Install prerequisites once:
+       pkg update && pkg install -y git python
+       git clone https://github.com/KiyoEditz/ByeMark.git ByeMark
+       cd ByeMark
+       bash deploy/termux/setup_termux.sh
+
+  2. Place your Kaggle credentials in `deploy/config/kaggle.json` (Priority 1)
+     or `~/.kaggle/kaggle.json` (Priority 2).
+
+  3. Start Kaggle GPU session + WebSocket live logs + auto-backup:
+       bash deploy/termux/start.sh
+
+     - Acquires `termux-wake-lock` automatically while attached and releases it on exit.
+     - Saves backups to `~/storage/downloads/ByeMark` (when `termux-setup-storage` is enabled)
+       or `./backups` otherwise.
+     - Press Ctrl+C anytime to shut down the remote Kaggle GPU immediately.
 """,
     "colab": """ByeMark — Google Colab Compatibility Guide (git clone)
 ========================================================
@@ -222,8 +249,8 @@ def _cmd_serve(args: argparse.Namespace) -> int:
         args.host,
         "--port",
         str(args.port),
-        "--duration-minutes",
-        str(args.duration_minutes),
+        "--idle-minutes",
+        str(args.idle_minutes),
     ]
     if args.no_tunnel:
         cmd.append("--no-tunnel")
@@ -243,8 +270,8 @@ def build_parser() -> tuple[FriendlyArgumentParser, dict[str, argparse.ArgumentP
     parser.add_argument("-h", "--help", action="store_true", help="Show the interactive ByeMark guide")
     sub = parser.add_subparsers(dest="command")
 
-    p_help = sub.add_parser("help", help="Show interactive guide or topic help (run, serve, kaggle, colab)")
-    p_help.add_argument("topic", nargs="?", default="", help="Optional topic: run, serve, kaggle, colab")
+    p_help = sub.add_parser("help", help="Show interactive guide or topic help (run, serve, kaggle, termux, colab)")
+    p_help.add_argument("topic", nargs="?", default="", help="Optional topic: run, serve, kaggle, termux, colab")
 
     p_run = sub.add_parser(
         "run",
@@ -272,7 +299,14 @@ def build_parser() -> tuple[FriendlyArgumentParser, dict[str, argparse.ArgumentP
     p_srv.add_argument("--no-tunnel", action="store_true", help="Serve locally without cloudflared")
     p_srv.add_argument("--url-file", default="", help="Optional file to save the active trycloudflare URL")
     p_srv.add_argument("--notify-url", default="", help="Optional webhook/ntfy URL to publish tunnel URL")
-    p_srv.add_argument("--duration-minutes", type=float, default=0.0, help="Auto-stop after N minutes (0 = forever)")
+    p_srv.add_argument(
+        "--idle-minutes",
+        "--duration-minutes",
+        dest="idle_minutes",
+        type=float,
+        default=0.0,
+        help="Auto-stop after N idle minutes since last job or terminal ping (0 = forever)",
+    )
     p_srv.set_defaults(func=_cmd_serve)
 
     subparsers = {"run": p_run, "serve": p_srv, "help": p_help}
@@ -298,7 +332,7 @@ def main(argv: list[str] | None = None) -> int:
         elif topic in subparsers:
             subparsers[topic].print_help()
         else:
-            print(f"Note: Unknown help topic '{topic}'. Available topics: run, serve, kaggle, colab\n")
+            print(f"Note: Unknown help topic '{topic}'. Available topics: run, serve, kaggle, termux, colab\n")
             print(MAIN_GUIDE)
         return 0
 

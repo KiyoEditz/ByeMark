@@ -1,7 +1,14 @@
 """Unified headless launcher for Kaggle, Google Colab, and Linux/Windows servers.
 
 Starts the FastAPI + Web UI server on localhost and exposes it via a Cloudflare
-Quick Tunnel (*.trycloudflare.com) so any phone, tablet, or desktop can access it.
+Quick Tunnel (*.trycloudflare.com).
+
+Idle-based GPU quota protection:
+- Auto-shutdown triggers ONLY after `--idle-minutes` (default: 30m) of inactivity
+  measured from max(last_job_activity, last_terminal_ping) AND never while a job
+  is actively running.
+- Instant shutdown whenever local terminal sends Ctrl+C (POST /api/admin/shutdown
+  or WS shutdown -> writes shutdown.flag).
 """
 
 from __future__ import annotations
@@ -57,6 +64,24 @@ def wait_for_health(port: int, timeout_sec: float = 45.0) -> bool:
     return False
 
 
+def _read_float(path: Path, default: float) -> float:
+    try:
+        if path.exists():
+            return float(path.read_text(encoding="utf-8").strip())
+    except Exception:
+        pass
+    return default
+
+
+def _read_int(path: Path, default: int) -> int:
+    try:
+        if path.exists():
+            return int(path.read_text(encoding="utf-8").strip())
+    except Exception:
+        pass
+    return default
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Launch ByeMark Web UI + Cloudflare Quick Tunnel")
     parser.add_argument("--host", default="127.0.0.1")
@@ -64,9 +89,21 @@ def main() -> int:
     parser.add_argument("--no-tunnel", action="store_true", help="Run local FastAPI server without cloudflared")
     parser.add_argument("--url-file", default="", help="Optional path to save the active trycloudflare URL")
     parser.add_argument("--notify-url", default="", help="Optional HTTP POST URL (e.g. ntfy.sh topic) to publish the live QuickTunnel URL")
-    parser.add_argument("--duration-minutes", type=float, default=30.0, help="Auto-stop after N minutes (0 = forever; default: 30)")
-    parser.add_argument("--shutdown-token", default="", help="Optional secret token enabling remote Ctrl+C shutdown & heartbeat")
-    parser.add_argument("--heartbeat-timeout-sec", type=float, default=0.0, help="Auto-shutdown if no local terminal heartbeat arrives for N seconds (0 = disabled)")
+    parser.add_argument(
+        "--idle-minutes",
+        "--duration-minutes",
+        dest="idle_minutes",
+        type=float,
+        default=30.0,
+        help="Auto-shutdown after N minutes of inactivity from last job or last terminal ping (0 = disabled; default: 30)",
+    )
+    parser.add_argument(
+        "--max-uptime-minutes",
+        type=float,
+        default=510.0,
+        help="Hard Kaggle session safety cap in minutes (0 = disabled; default: 510)",
+    )
+    parser.add_argument("--shutdown-token", default="", help="Optional secret token enabling remote WS agent, log stream, & Ctrl+C shutdown")
     args = parser.parse_args()
 
     repo_root = Path(__file__).resolve().parent.parent
@@ -76,12 +113,17 @@ def main() -> int:
     ctrl_dir = Path("/tmp/byemark_ctrl") if platform.system().lower() == "linux" else (repo_root / ".byemark_ctrl")
     ctrl_dir.mkdir(parents=True, exist_ok=True)
     shutdown_flag = ctrl_dir / "shutdown.flag"
-    heartbeat_file = ctrl_dir / "heartbeat.ts"
-    shutdown_flag.unlink(missing_ok=True)
-    heartbeat_file.unlink(missing_ok=True)
+    activity_file = ctrl_dir / "last_activity.ts"
+    active_jobs_file = ctrl_dir / "active_jobs.count"
+    for f in (shutdown_flag, activity_file, active_jobs_file):
+        f.unlink(missing_ok=True)
+
+    activity_file.write_text(f"{time.time():.3f}", encoding="utf-8")
+    active_jobs_file.write_text("0", encoding="utf-8")
+
+    env["BYEMARK_CONTROL_DIR"] = str(ctrl_dir)
     if args.shutdown_token:
         env["BYEMARK_SHUTDOWN_TOKEN"] = args.shutdown_token
-        env["BYEMARK_CONTROL_DIR"] = str(ctrl_dir)
 
     server_cmd = [
         sys.executable,
@@ -134,7 +176,6 @@ def main() -> int:
             bufsize=1,
         )
 
-        public_url: list[str] = []
         url_ready = threading.Event()
 
         def _drain_tunnel_output(pipe) -> None:
@@ -143,7 +184,6 @@ def main() -> int:
                     m = TUNNEL_URL_RE.search(line)
                     if m:
                         url = m.group(0)
-                        public_url.append(url)
                         print("=" * 64, flush=True)
                         print(f"BYEMARK LIVE URL: {url}", flush=True)
                         print("=" * 64, flush=True)
@@ -173,37 +213,34 @@ def main() -> int:
         if not url_ready.wait(timeout=60.0):
             print("[launch] Timed out waiting for trycloudflare URL.", file=sys.stderr, flush=True)
 
-    start_mon = time.time()
-    end_time = start_mon + args.duration_minutes * 60.0 if args.duration_minutes > 0 else None
-    hb_timeout = float(args.heartbeat_timeout_sec or 0.0)
-    hb_grace_until = start_mon + max(120.0, hb_timeout)
+    boot_ts = time.time()
+    idle_limit_sec = args.idle_minutes * 60.0 if args.idle_minutes > 0 else 0.0
+    max_uptime_sec = args.max_uptime_minutes * 60.0 if args.max_uptime_minutes > 0 else 0.0
 
-    if args.duration_minutes > 0:
-        print(f"[launch] Auto-shutdown timer armed: {args.duration_minutes:.0f} min", flush=True)
-    if hb_timeout > 0:
-        print(f"[launch] Terminal disconnect watchdog armed: {hb_timeout:.0f}s heartbeat timeout", flush=True)
+    if idle_limit_sec > 0:
+        print(f"[launch] Idle auto-shutdown armed: {args.idle_minutes:.0f}m from last job or terminal ping", flush=True)
 
     try:
         while server_proc.poll() is None:
             now = time.time()
             if shutdown_flag.exists():
-                print("[launch] Remote shutdown requested (Ctrl+C from local terminal). Stopping cleanly...", flush=True)
+                print("[launch] Remote shutdown requested (Ctrl+C). Stopping cleanly...", flush=True)
                 break
-            if end_time is not None and now >= end_time:
-                print(f"[launch] Auto-shutdown timer ({args.duration_minutes:.0f}m) reached. Stopping cleanly...", flush=True)
+
+            active_jobs = _read_int(active_jobs_file, 0)
+            last_activity = _read_float(activity_file, boot_ts)
+
+            if idle_limit_sec > 0 and active_jobs <= 0 and (now - last_activity) >= idle_limit_sec:
+                print(
+                    f"[launch] Idle for {args.idle_minutes:.0f}m (no job or terminal ping). Auto-shutting down to save GPU quota...",
+                    flush=True,
+                )
                 break
-            if hb_timeout > 0:
-                if heartbeat_file.exists():
-                    try:
-                        last_hb = float(heartbeat_file.read_text(encoding="utf-8").strip())
-                    except Exception:
-                        last_hb = now
-                    if (now - last_hb) > hb_timeout:
-                        print(f"[launch] Local terminal disconnected (no heartbeat for {hb_timeout:.0f}s). Stopping to save GPU quota...", flush=True)
-                        break
-                elif now >= hb_grace_until:
-                    print("[launch] No initial terminal heartbeat received within grace window. Stopping to save GPU quota...", flush=True)
-                    break
+
+            if max_uptime_sec > 0 and (now - boot_ts) >= max_uptime_sec:
+                print(f"[launch] Max session uptime ({args.max_uptime_minutes:.0f}m) reached. Stopping cleanly...", flush=True)
+                break
+
             time.sleep(1.5)
     finally:
         for p in (tunnel_proc, server_proc):
@@ -215,8 +252,8 @@ def main() -> int:
                     p.wait(timeout=5)
                 except Exception:
                     p.kill()
-        shutdown_flag.unlink(missing_ok=True)
-        heartbeat_file.unlink(missing_ok=True)
+        for f in (shutdown_flag, active_jobs_file):
+            f.unlink(missing_ok=True)
     return 0
 
 

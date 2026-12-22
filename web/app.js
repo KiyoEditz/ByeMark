@@ -1,5 +1,7 @@
 (() => {
   const CHUNK_SIZE = 8 * 1024 * 1024; // 8 MB chunks stay well under Cloudflare 100 MB cap
+  const FALLBACK_THUMB =
+    "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='44' height='44' viewBox='0 0 44 44'%3E%3Crect width='44' height='44' fill='%2322262e'/%3E%3Cpath d='M16 15l14 7-14 7z' fill='%23778090'/%3E%3C/svg%3E";
 
   const state = {
     jobId: null,
@@ -15,9 +17,18 @@
     jobData: null,
     videoSide: "after",
     loadedVideoUrl: "",
+    historyJobs: [],
+    historyOpen: false,
   };
 
   const els = {
+    appLayout: document.getElementById("appLayout"),
+    historyToggle: document.getElementById("historyToggle"),
+    historyCloseBtn: document.getElementById("historyCloseBtn"),
+    historyCount: document.getElementById("historyCount"),
+    historyList: document.getElementById("historyList"),
+    newJobBtn: document.getElementById("newJobBtn"),
+    copyUrlBtn: document.getElementById("copyUrlBtn"),
     runtimePill: document.getElementById("runtimePill"),
     themeToggle: document.getElementById("themeToggle"),
     themeLabel: document.getElementById("themeLabel"),
@@ -71,7 +82,7 @@
     manual: "Drag directly on the preview frame to select watermark boxes.",
   };
 
-  // Theme handling
+  // --- Theme handling ---
   function currentMode() {
     const explicit = document.documentElement.dataset.mode;
     if (explicit === "dark" || explicit === "light") return explicit;
@@ -79,8 +90,7 @@
   }
 
   function syncThemeLabel() {
-    const mode = currentMode();
-    els.themeLabel.textContent = mode === "dark" ? "Light" : "Dark";
+    els.themeLabel.textContent = currentMode() === "dark" ? "Light" : "Dark";
   }
 
   els.themeToggle.addEventListener("click", () => {
@@ -91,17 +101,238 @@
   });
   syncThemeLabel();
 
-  // Health check
+  // --- History Sidebar toggle ---
+  function setHistoryOpen(open) {
+    state.historyOpen = Boolean(open);
+    els.appLayout.dataset.historyOpen = String(state.historyOpen);
+    els.historyToggle.setAttribute("aria-expanded", String(state.historyOpen));
+  }
+
+  els.historyToggle.addEventListener("click", () => setHistoryOpen(!state.historyOpen));
+  els.historyCloseBtn.addEventListener("click", () => setHistoryOpen(false));
+
+  // --- URL helpers (/job/<id>) ---
+  function getJobIdFromLocation() {
+    const match = window.location.pathname.match(/^\/job\/([A-Za-z0-9_-]+)$/);
+    if (match) return match[1];
+    const params = new URLSearchParams(window.location.search);
+    return params.get("job");
+  }
+
+  function pushJobUrl(jobId) {
+    const target = jobId ? `/job/${encodeURIComponent(jobId)}` : "/";
+    if (window.location.pathname !== target) {
+      window.history.pushState({ jobId: jobId || null }, "", target);
+    }
+  }
+
+  window.addEventListener("popstate", () => {
+    const jid = getJobIdFromLocation();
+    if (jid) {
+      openJobById(jid, false);
+    } else {
+      resetToNewUpload(false);
+    }
+  });
+
+  els.copyUrlBtn.addEventListener("click", async () => {
+    if (!state.jobId) return;
+    const url = `${window.location.origin}/job/${encodeURIComponent(state.jobId)}`;
+    try {
+      await navigator.clipboard.writeText(url);
+      setStatus(`Copied job URL: /job/${state.jobId}`, state.jobData && state.jobData.status === "done" ? 100 : 0, "ok");
+    } catch {
+      setStatus(url, 0);
+    }
+  });
+
+  function resetToNewUpload(updateUrl = true) {
+    if (state.eventSource) {
+      state.eventSource.close();
+      state.eventSource = null;
+    }
+    state.jobId = null;
+    state.jobData = null;
+    state.media = null;
+    state.manualBoxes = [];
+    state.detectedBoxes = [];
+    state.loadedVideoUrl = "";
+    els.dropzone.hidden = false;
+    els.previewStage.hidden = true;
+    els.resultStage.hidden = true;
+    els.replaceMediaBtn.hidden = true;
+    els.copyUrlBtn.hidden = true;
+    els.downloadBtn.hidden = true;
+    syncTabs();
+    renderMeta();
+    renderHistoryList();
+    setStatus("Upload a file to begin.", 0, "neutral");
+    setBusy(false);
+    if (updateUrl) pushJobUrl(null);
+  }
+
+  els.newJobBtn.addEventListener("click", () => {
+    resetToNewUpload(true);
+    if (window.innerWidth < 960) setHistoryOpen(false);
+  });
+
+  // --- Health & History fetch ---
   fetch("/api/health")
     .then((r) => r.json())
     .then((data) => {
-      els.runtimePill.textContent = data.cuda ? data.device : "CPU mode";
+      els.runtimePill.textContent = data.cuda ? data.device : data.device || "CPU mode";
     })
     .catch(() => {
       els.runtimePill.textContent = "Offline";
     });
 
-  // Status helpers
+  function formatRelativeTime(tsSec) {
+    if (!tsSec) return "";
+    const diff = Math.max(0, Math.floor(Date.now() / 1000 - tsSec));
+    if (diff < 60) return "now";
+    if (diff < 3600) return `${Math.floor(diff / 60)}m`;
+    if (diff < 86400) return `${Math.floor(diff / 3600)}h`;
+    return `${Math.floor(diff / 86400)}d`;
+  }
+
+  function renderHistoryList() {
+    const jobs = state.historyJobs || [];
+    els.historyCount.textContent = String(jobs.length);
+
+    if (!jobs.length) {
+      els.historyList.innerHTML =
+        `<p class="history-empty">No completed jobs yet. Jobs sync automatically to your terminal backup.</p>`;
+      return;
+    }
+
+    els.historyList.innerHTML = "";
+    jobs.forEach((job) => {
+      const link = document.createElement("a");
+      link.className = "history-item";
+      link.href = `/job/${encodeURIComponent(job.job_id)}`;
+      if (job.job_id === state.jobId) link.setAttribute("aria-current", "page");
+
+      const img = document.createElement("img");
+      img.className = "history-thumb";
+      img.src = job.thumb_url || FALLBACK_THUMB;
+      img.alt = "";
+      img.onerror = () => {
+        img.src = FALLBACK_THUMB;
+      };
+
+      const info = document.createElement("div");
+      info.className = "history-info";
+
+      const name = document.createElement("div");
+      name.className = "history-name";
+      name.textContent = job.filename || (job.media && job.media.filename) || job.job_id;
+      name.title = name.textContent;
+
+      const meta = document.createElement("div");
+      meta.className = "history-meta";
+      const tag = document.createElement("span");
+      tag.className = "history-tag";
+      tag.textContent = job.archived && !job.hydrated ? "backup" : job.status;
+      const age = document.createElement("span");
+      age.textContent = formatRelativeTime(job.created_at);
+      meta.append(tag, age);
+
+      info.append(name, meta);
+      link.append(img, info);
+
+      link.addEventListener("click", (e) => {
+        e.preventDefault();
+        openJobById(job.job_id, true);
+        if (window.innerWidth < 960) setHistoryOpen(false);
+      });
+
+      els.historyList.appendChild(link);
+    });
+  }
+
+  async function refreshHistory(autoOpenDesktop = false) {
+    try {
+      const res = await fetch("/api/jobs");
+      if (!res.ok) return;
+      const data = await res.json();
+      state.historyJobs = data.jobs || [];
+      renderHistoryList();
+      if (autoOpenDesktop && state.historyJobs.length > 0 && window.innerWidth >= 1080) {
+        setHistoryOpen(true);
+      }
+    } catch {
+      // ignore offline
+    }
+  }
+
+  // --- Open job by URL / sidebar click (auto-hydrates archived jobs from local terminal!) ---
+  async function openJobById(jobId, updateUrl = true) {
+    if (state.eventSource) {
+      state.eventSource.close();
+      state.eventSource = null;
+    }
+    setBusy(true);
+    setStatus(`Loading job ${jobId}`, 25, "neutral");
+
+    try {
+      const res = await fetch(`/api/jobs/${encodeURIComponent(jobId)}`);
+      if (!res.ok) throw new Error("Job not found");
+      let job = await res.json();
+
+      if (updateUrl) pushJobUrl(job.job_id);
+      applyJobState(job);
+
+      // If archived on terminal backup, ask Kaggle to hydrate original & cleaned on-demand!
+      if (job.archived && !job.hydrated) {
+        setStatus("Fetching archived media from local terminal...", 55, "neutral");
+        const hRes = await fetch(`/api/jobs/${encodeURIComponent(jobId)}/hydrate`, { method: "POST" });
+        const hData = await hRes.json().catch(() => ({}));
+        if (!hRes.ok) {
+          throw new Error(hData.detail || "Could not load archived media from terminal");
+        }
+        job = hData;
+        applyJobState(job);
+      }
+
+      if (job.status === "done" && job.output_url) {
+        els.downloadBtn.href = job.download_url;
+        els.downloadBtn.hidden = false;
+        setView("result");
+        setStatus(job.message || "Ready", 100, "ok");
+      } else if (job.status === "processing") {
+        attachJobStream(job.job_id);
+      } else {
+        setView("preview");
+        setStatus(job.message || `Ready: ${job.filename}`, 0, "neutral");
+      }
+      refreshHistory(false);
+    } catch (err) {
+      setStatus(err.message || "Could not open job", 0, "error");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function applyJobState(job) {
+    state.jobId = job.job_id;
+    state.jobData = job;
+    state.media = job.media;
+    state.loadedVideoUrl = "";
+    state.videoSide = "after";
+    els.videoSideBtns.forEach((b) => b.setAttribute("aria-selected", String(b.dataset.videoSide === "after")));
+
+    els.dropzone.hidden = true;
+    els.replaceMediaBtn.hidden = false;
+    els.copyUrlBtn.hidden = false;
+    els.downloadBtn.hidden = !job.download_url;
+    if (job.download_url) els.downloadBtn.href = job.download_url;
+
+    syncTabs();
+    renderMeta();
+    renderHistoryList();
+  }
+
+  // --- Status helpers ---
   function setStatus(message, pct, tone = "neutral") {
     els.statusMessage.textContent = message;
     const clamped = Math.max(0, Math.min(100, Number(pct) || 0));
@@ -111,12 +342,12 @@
   }
 
   function setBusy(busy) {
-    const hasJob = Boolean(state.jobId);
-    els.detectBtn.disabled = busy || !hasJob;
-    els.removeBtn.disabled = busy || !hasJob;
+    const canOperate = Boolean(state.jobId && state.jobData && state.jobData.has_local_original);
+    els.detectBtn.disabled = busy || !canOperate;
+    els.removeBtn.disabled = busy || !canOperate;
   }
 
-  // Mode switching
+  // --- Mode switching ---
   function setMode(mode) {
     state.mode = mode;
     els.modeBtns.forEach((btn) => {
@@ -151,7 +382,7 @@
   });
   updateTuningSummary();
 
-  // View tabs
+  // --- View tabs ---
   function setView(view) {
     state.activeView = view;
     els.tabBtns.forEach((btn) => {
@@ -171,7 +402,9 @@
         view === "overlay" && state.jobData.overlay_url
           ? `${state.jobData.overlay_url}?t=${Date.now()}`
           : `${state.jobData.preview_url}?t=${Date.now()}`;
-      els.previewImg.src = src;
+      if (state.jobData.preview_url || state.jobData.overlay_url) {
+        els.previewImg.src = src;
+      }
     }
   }
 
@@ -191,18 +424,21 @@
     });
   }
 
-  // Metadata strip
+  // --- Metadata strip ---
   function renderMeta() {
     const m = state.media;
     if (!m) {
       els.metaList.innerHTML = `<span class="meta-item">No file loaded</span>`;
       return;
     }
-    const items = [
-      `${m.width}x${m.height}`,
-      m.kind === "video" ? `${m.duration_sec.toFixed(1)}s @ ${m.fps.toFixed(0)}fps` : m.kind,
-      `${(m.file_size / (1024 * 1024)).toFixed(2)} MB`,
-    ];
+    const items = [];
+    if (m.width && m.height) items.push(`${m.width}x${m.height}`);
+    if (m.kind === "video" && m.duration_sec) {
+      items.push(`${Number(m.duration_sec).toFixed(1)}s @ ${Number(m.fps || 30).toFixed(0)}fps`);
+    } else if (m.kind) {
+      items.push(m.kind);
+    }
+    if (m.file_size) items.push(`${(m.file_size / (1024 * 1024)).toFixed(2)} MB`);
     if (m.has_audio) items.push("audio copy");
     if (state.jobData && state.jobData.mask_coverage_pct > 0) {
       items.push(`mask ${state.jobData.mask_coverage_pct.toFixed(2)}%`);
@@ -210,7 +446,7 @@
     els.metaList.innerHTML = items.map((t) => `<span class="meta-item">${t}</span>`).join("");
   }
 
-  // Chunked file upload
+  // --- Chunked file upload ---
   async function uploadFile(file) {
     if (state.eventSource) {
       state.eventSource.close();
@@ -256,27 +492,19 @@
         throw new Error(err.detail || "Upload assembly failed");
       }
       const data = await compRes.json();
-      state.jobId = data.job_id;
-      state.jobData = data;
-      state.media = data.media;
-      state.loadedVideoUrl = "";
-      state.videoSide = "after";
-      els.videoSideBtns.forEach((b) => b.setAttribute("aria-selected", String(b.dataset.videoSide === "after")));
-
-      els.dropzone.hidden = true;
-      els.replaceMediaBtn.hidden = false;
-      syncTabs();
-      renderMeta();
+      pushJobUrl(data.job_id);
+      applyJobState(data);
       setView("preview");
       setStatus(`Ready: ${data.media.filename}`, 0, "neutral");
       setBusy(false);
+      refreshHistory(false);
     } catch (err) {
       setStatus(err.message || "Upload failed", 0, "error");
       setBusy(false);
     }
   }
 
-  // Dropzone events
+  // --- Dropzone events ---
   els.mediaInput.addEventListener("change", (e) => {
     const file = e.target.files && e.target.files[0];
     if (file) uploadFile(file);
@@ -306,7 +534,7 @@
     if (file) uploadFile(file);
   });
 
-  // Reference image upload
+  // --- Reference image upload ---
   els.refInput.addEventListener("change", async (e) => {
     const file = e.target.files && e.target.files[0];
     if (!file) return;
@@ -327,7 +555,7 @@
     }
   });
 
-  // Canvas manual box drawing & overlay sync
+  // --- Canvas manual box drawing & overlay sync ---
   function resizeCanvas() {
     const rect = els.previewImg.getBoundingClientRect();
     if (rect.width <= 0 || rect.height <= 0) return;
@@ -411,7 +639,7 @@
       const x2 = Math.max(state.dragStart.x, state.dragCurrent.x);
       const y2 = Math.max(state.dragStart.y, state.dragCurrent.y);
       if (x2 - x1 > 6 && y2 - y1 > 6) {
-        state.manualBoxes.push({ x1, y1, x2, y2, score: 1.0, label: "manual", source: "manual" });
+        state.manualBoxes.push({ x1, y1, x2, y2, score: 1.0, label: "watermark", source: "manual" });
         setStatus(`Selected ${state.manualBoxes.length} manual box(es)`, 0);
       }
     }
@@ -450,7 +678,7 @@
     state.jobData = await res.json();
   }
 
-  // Stage 1 + 2 preview
+  // --- Stage 1 + 2 preview ---
   els.detectBtn.addEventListener("click", async () => {
     if (!state.jobId) return;
     setBusy(true);
@@ -483,7 +711,40 @@
     }
   });
 
-  // Full processing with SSE stream
+  function attachJobStream(jobId) {
+    if (state.eventSource) state.eventSource.close();
+    const es = new EventSource(`/api/jobs/${encodeURIComponent(jobId)}/events`);
+    state.eventSource = es;
+
+    es.addEventListener("state", (evt) => {
+      const job = JSON.parse(evt.data);
+      state.jobData = job;
+      renderMeta();
+      syncTabs();
+
+      if (job.status === "done") {
+        es.close();
+        state.eventSource = null;
+        state.loadedVideoUrl = "";
+        setStatus(job.message || "Completed", 100, "ok");
+        els.downloadBtn.href = job.download_url;
+        els.downloadBtn.hidden = false;
+        setView("result");
+        setBusy(false);
+        refreshHistory(false);
+      } else if (job.status === "error") {
+        es.close();
+        state.eventSource = null;
+        setStatus(job.error || "Processing failed", 0, "error");
+        setBusy(false);
+        refreshHistory(false);
+      } else {
+        setStatus(job.message || "Processing", job.progress, "neutral");
+      }
+    });
+  }
+
+  // --- Full processing with SSE stream ---
   els.removeBtn.addEventListener("click", async () => {
     if (!state.jobId) return;
     setBusy(true);
@@ -499,57 +760,26 @@
       const data = await res.json();
       if (!res.ok) throw new Error(data.detail || "Could not start processing");
       state.jobData = data;
-
-      if (state.eventSource) state.eventSource.close();
-      const es = new EventSource(`/api/jobs/${state.jobId}/events`);
-      state.eventSource = es;
-
-      es.addEventListener("state", (evt) => {
-        const job = JSON.parse(evt.data);
-        state.jobData = job;
-        renderMeta();
-        syncTabs();
-
-        if (job.status === "done") {
-          es.close();
-          state.eventSource = null;
-          setStatus(job.message || "Completed", 100, "ok");
-          els.downloadBtn.href = job.download_url;
-          els.downloadBtn.hidden = false;
-          setView("result");
-          setBusy(false);
-        } else if (job.status === "error") {
-          es.close();
-          state.eventSource = null;
-          setStatus(job.error || "Processing failed", 0, "error");
-          setBusy(false);
-        } else {
-          setStatus(job.message || "Processing", job.progress, "neutral");
-        }
-      });
-
-      es.onerror = () => {
-        // EventSource reconnects automatically unless closed
-      };
+      attachJobStream(state.jobId);
     } catch (err) {
       setStatus(err.message || "Processing failed", 0, "error");
       setBusy(false);
     }
   });
 
-  // Result view comparator
+  // --- Result view comparator ---
   function renderResultView() {
     const d = state.jobData;
     if (!d || !d.output_url || !state.media) return;
     const isVideo = state.media.kind === "video";
 
-    els.videoCompareBar.hidden = !isVideo;
+    els.videoCompareBar.hidden = !isVideo || !d.input_url;
     els.resultVideo.hidden = !isVideo;
     els.imageCompareWrap.hidden = isVideo;
     els.compareSlider.hidden = isVideo;
 
     if (isVideo) {
-      const baseUrl = state.videoSide === "before" ? d.input_url : d.output_url;
+      const baseUrl = state.videoSide === "before" && d.input_url ? d.input_url : d.output_url;
       if (d.preview_url) els.resultVideo.poster = d.preview_url;
       if (state.loadedVideoUrl !== baseUrl) {
         const prevTime = els.resultVideo.currentTime || 0;
@@ -565,8 +795,8 @@
         };
       }
     } else {
-      els.resultImgBefore.src = `${d.input_url}?t=${Date.now()}`;
-      els.resultImgAfter.src = `${d.output_url}?t=${Date.now()}`;
+      els.resultImgBefore.src = `${d.input_url || d.output_url}?v=${encodeURIComponent(d.job_id)}`;
+      els.resultImgAfter.src = `${d.output_url}?v=${encodeURIComponent(d.job_id)}`;
       updateSplit(els.compareSlider.value);
     }
   }
@@ -584,4 +814,12 @@
   }
 
   els.compareSlider.addEventListener("input", (e) => updateSplit(e.target.value));
+
+  // --- Initial boot: load history + open /job/<id> if present in URL ---
+  refreshHistory(true).then(() => {
+    const initialJobId = getJobIdFromLocation();
+    if (initialJobId) {
+      openJobById(initialJobId, false);
+    }
+  });
 })();
